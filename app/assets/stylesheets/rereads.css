@@ -454,6 +454,18 @@
 .cmp-plus { border-style: dashed; background: none; font-weight: 400; font-size: 15px; }
 @media (hover: none) { .cmp-put { opacity: 1; } }
 
+/* + label, on a row (shown as Compare with this is) and at the foot of the card's groups: a label for that note alone. */
+.cmp-add { border: 0; background: none; padding: 1px 4px; font: 13px var(--sans); color: var(--accent); cursor: pointer; }
+.cmp-add:hover, .cmp-add:focus-visible { text-decoration: underline; }
+.cmp-add kbd { margin-left: 5px; font: 11px var(--sans); color: var(--ink-faint); }
+.rr-cmp-tools > .cmp-add { opacity: 0; transition: opacity .15s; }
+.comparing .rr-row:hover .cmp-add, .comparing .rr-row.cursor .cmp-add, .rr-cmp-tools > .cmp-add:focus-visible { opacity: 1; }
+@media (hover: none) { .rr-cmp-tools > .cmp-add { opacity: 1; } }
+.cmp-add-li { padding: 2px 0 0; }
+.comparing .rr-row .rr-chip.cmp-fresh { animation: cmp-fresh 1.4s ease-out; }
+@keyframes cmp-fresh { from { box-shadow: 0 0 0 3px var(--accent-soft, rgba(138, 75, 42, .2)); } to { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .comparing .rr-row .rr-chip.cmp-fresh { animation: none; } }
+
 /* The card: the held notes' tabs cut into the top of the held note's band, which runs across the page as the note
    you're on does. */
 .rr-cmp-card[hidden] { display: none; }
@@ -596,7 +608,7 @@
   .cmp-tabs { padding: 4px 8px 0; }
   .rr-cmp-card { top: var(--bar); }
   .cmp-tab { flex: 1 1 0; max-width: none; }
-  .cmp-holding, .cmp-tab-words, .cmp-with, .cmp-close .wide-only { display: none; }
+  .cmp-holding, .cmp-tab-words, .cmp-with, .cmp-close .wide-only, .cmp-add .wide-only { display: none; }
   .cmp-entry { left: 8px; width: calc(100% - 16px); }
   .rr-cmp-lede { margin-left: 16px; }
 }

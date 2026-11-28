@@ -39,6 +39,7 @@ export default class extends Controller {
     this.element.addEventListener("keydown", this.chipKey = event => this.#chipKey(event))
     this.element.addEventListener("mouseover", this.pointed = event => this.#point(event))
     document.addEventListener("click", this.away = event => this.#away(event))
+    this.element.addEventListener("reread:labelling", this.labelling = event => this.#labelling(event.detail.row))
   }
 
   disconnect() {
@@ -48,6 +49,7 @@ export default class extends Controller {
     this.element.removeEventListener("keydown", this.chipKey)
     this.element.removeEventListener("mouseover", this.pointed)
     document.removeEventListener("click", this.away)
+    this.element.removeEventListener("reread:labelling", this.labelling)
   }
 
   get comparing() { return this.element.classList.contains("comparing") }
@@ -290,6 +292,7 @@ export default class extends Controller {
         <ol class="cmp-groups">
           ${groups}
           ${mine.length ? "" : `<li class="cmp-new">In no group yet. On a note below, <kbd>+</kbd> starts one of the two.</li>`}
+          <li class="cmp-add-li"><button type="button" class="cmp-add" data-label-add title="Label this note alone (l)">+ label<kbd class="wide-only">l</kbd></button></li>
         </ol>
       </div>`
 
@@ -330,7 +333,7 @@ export default class extends Controller {
     const mine = this.#mine, hereIds = labelIdsOf(this.#here), labels = this.#labels, held = this.tabs.map(tab => tab.id)
     this.#others.forEach(row => {
       const ids = labelIdsOf(row)
-      let hold = row.querySelector(".rr-cmp-hold"), acts = row.querySelector(".rr-cmp-acts")
+      let hold = row.querySelector(".rr-cmp-hold"), acts = row.querySelector(".rr-cmp-acts"), add
       if (!acts) {
         // After the pills, on their line: the pills are wrapped with them (a reply replaces the pills in place).
         const tools = document.createElement("div")
@@ -342,7 +345,12 @@ export default class extends Controller {
         hold = document.createElement("button")
         hold.type = "button"
         hold.className = "rr-cmp-hold"
-        tools.append(labels, acts, hold)
+        add = document.createElement("button")
+        add.type = "button"
+        add.className = "cmp-add"
+        add.textContent = "+ label"
+        add.title = "Label this note alone (l)"
+        tools.append(labels, acts, add, hold)
       }
       const isHeld = held.includes(row.dataset.noteId)
       hold.textContent = isHeld ? "Comparing · go to its tab" : "Compare with this"
@@ -364,6 +372,11 @@ export default class extends Controller {
         chip.querySelector(".rr-chip-face")?.setAttribute("tabindex", "-1")
         if (this.refocus?.note === row.dataset.noteId && this.refocus.label === chip.dataset.labelId) { this.refocus = null; chip.focus() }
       })
+      // A label just put on this note alone shows for a moment.
+      if (this.fresh?.note === row.dataset.noteId) {
+        const added = [...row.querySelectorAll(".rr-chip[data-label-id]")].filter(chip => !this.fresh.before.includes(chip.dataset.labelId))
+        if (added.length) { added.forEach(chip => chip.classList.add("cmp-fresh")); this.fresh = null }
+      }
       row.classList.toggle("along", ids.some(id => hereIds.includes(id)))
       row.classList.toggle("cursor", row.dataset.noteId === this.cursor)
       const passage = row.querySelector(".rr-passage")
@@ -469,6 +482,7 @@ export default class extends Controller {
       if (t.closest("[data-untab]")) return this.#untab(Number(t.closest("[data-untab]").dataset.untab))
       if (t.closest("[data-tab]")) return this.#switchTab(Number(t.closest("[data-tab]").dataset.tab))
       if (t.closest("[data-step]")) return this.#step(Number(t.closest("[data-step]").dataset.step))
+      if (t.closest("[data-label-add]")) return this.#reread?.labelNote(this.#here, t.closest("[data-label-add]"))
       if (t.closest("[data-name]")) { this.naming = t.closest("[data-name]").dataset.name; return this.#renderCard() }
       if (t.closest("[data-leave]")) return this.#put(t.closest("[data-leave]").dataset.leave, this.#here)
       if (t.closest("[data-entry]")) return this.#toggleEntry()
@@ -485,6 +499,7 @@ export default class extends Controller {
     if (chip) { event.preventDefault(); return this.#put(chip.dataset.labelId, this.#here) }
     if (t.closest("a")) return
     if (t.closest(".rr-cmp-hold")) return this.hold(row)
+    if (t.closest(".cmp-add")) return this.#reread?.labelNote(row, t.closest(".cmp-add"))
     if (t.closest("[data-put]")) return this.#put(t.closest("[data-put]").dataset.put, row)
     if (t.closest("[data-plus]")) return this.#plus(row)
     if (t.closest("button")) return
@@ -532,6 +547,21 @@ export default class extends Controller {
     else this.#send("POST", base, { label_id: labelId })
   }
 
+  // l, or + label: the note at the cursor alone, or with no cursor the one you're on. Its pill, shown for a moment, is
+  // tapped to bring the note you're on into the group.
+  #label(cursor) {
+    const row = cursor || this.#here
+    const anchor = row === this.#here ? this.cardTarget.querySelector("[data-label-add]") : row.querySelector(".cmp-add")
+    this.#reread?.labelNote(row, anchor)
+  }
+
+  #labelling(row) {
+    this.fresh = row && row !== this.#here ? { note: row.dataset.noteId, before: labelIdsOf(row) } : null
+    // Only for the reply to this: a label that adds no pill (one it already had) mustn't light a later one.
+    clearTimeout(this.freshTimer)
+    this.freshTimer = setTimeout(() => { this.fresh = null }, 4000)
+  }
+
   #plus(row) {
     this.#send("POST", fillId(this.labelsUrlTemplateValue, this.#here.dataset.noteId), { with_note_id: row.dataset.noteId })
   }
@@ -570,7 +600,7 @@ export default class extends Controller {
 
   // g in and out; while comparing: j/k through the others, 1–9 put the one you're at in a group (again to take it out),
   // + or n a new group of the two, Enter compares with it under a tab, [ and ] go from tab to tab, x puts the note you're on away,
-  // J/K step the note you're on, p or o opens the whole of it, P the passage at the cursor, Esc closes what's
+  // l (or + label, on the card or a row) puts a label on that note alone, J/K step the note you're on, p or o opens the whole of it, P the passage at the cursor, Esc closes what's
 // open, then goes back.
   key(event) {
     if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -597,6 +627,7 @@ export default class extends Controller {
     else if (/^[1-9]$/.test(k) && cursor) { const label = this.#mine[Number(k) - 1]; if (label) this.#put(label.id, cursor) }
     else if ((k === "+" || k === "=" || k === "n") && cursor) this.#plus(cursor)
     else if (k === "Enter" && cursor) this.hold(cursor)
+    else if (k === "l") this.#label(cursor)
     else if (k === "p" || k === "o") this.#toggleEntry()
     else if (k === "P" && cursor) {
       const passage = cursor.querySelector(".rr-passage")

@@ -317,4 +317,78 @@ class CompareTest < ApplicationSystemTestCase
     assert_nil find(pill)["role"]
     assert_nil find("#{pill} .rr-chip-face")["tabindex"]
   end
+
+  test "a label added from the card goes on the note you're on alone, as a new group" do
+    visit focus_notes_path(@focus, at: @stands.id)
+    keys "g"
+    assert_selector ".rr-cmp-card .cmp-group", count: 0
+
+    find(".rr-cmp-card .cmp-add").click
+    assert_selector ".rr-picker input:focus"
+    find(".rr-picker input").send_keys "Standing", :enter
+
+    assert_selector ".rr-cmp-card .cmp-group", text: "Standing"
+    assert_equal [ "Standing" ], @stands.labels.reload.map(&:name)
+    assert_equal [ @group ], @fade.labels.reload
+    assert_selector ".rr-picker", visible: :hidden
+    assert_selector ".rr-cmp-card" # still comparing
+    # The row's number for the new group, to put another note in it.
+    assert_selector "#reread_note_#{@fade.id} .cmp-put[data-put]", count: 1
+  end
+
+  test "l labels the note you're on, from Compare, choosing one of your labels" do
+    @counsel.label!("counsel")
+    visit focus_notes_path(@focus, at: @wither.id)
+    keys "g"
+    keys "l"
+    assert_selector ".rr-picker input:focus"
+    find(".rr-picker input").send_keys "counsel", :enter
+
+    assert_selector ".rr-cmp-card .cmp-group", count: 2
+    assert_selector ".rr-cmp-card .cmp-with", text: "with 40:13"
+    assert_includes @wither.labels.reload.map(&:name), "counsel"
+    assert_equal [ "counsel" ], @counsel.labels.reload.map(&:name)
+  end
+
+  test "+ label on another note labels that note alone, and it can then take part like any pill" do
+    visit focus_notes_path(@focus, at: @wither.id)
+    keys "g"
+    row = "#reread_note_#{@stands.id}"
+    find("#{row} .cmp-add").click
+    within(".rr-picker") do
+      assert_selector "input:focus"
+      assert_selector "input[placeholder*='40:8']"
+      find("input").send_keys "Promise", :enter
+    end
+
+    assert_selector "#{row} .rr-chip .lf", text: "Promise"
+    assert_selector "#{row} .rr-chip.cmp-fresh"
+    assert_equal [ "Promise" ], @stands.labels.reload.map(&:name)
+    assert_equal [ @group ], @wither.labels.reload # the note you're on is untouched
+    assert_selector ".rr-cmp-card .cmp-group", count: 1
+    assert_no_selector "#{row} .rr-chip.cmp-on"
+
+    # A tap on its pill puts the note you're on in that group, as for any other pill.
+    find("#{row} .rr-chip").click
+    assert_selector "#{row} .rr-chip.cmp-on"
+    assert_selector ".rr-cmp-card .cmp-group", count: 2
+    assert_includes @wither.labels.reload.map(&:name), "Promise"
+  end
+
+  test "the cursor's note takes l; its picker leaves out the labels it already has" do
+    @stands.label!("Promise")
+    @counsel.label!("Hope")
+    visit focus_notes_path(@focus, at: @wither.id)
+    keys "g", "j", "j" # 40:8
+    assert_selector ".rr-row.cursor", text: "The word stands"
+    keys "l"
+    within(".rr-picker") do
+      assert_selector "input[placeholder*='40:8']"
+      assert_no_selector ".rr-pick", text: "Promise"
+      assert_selector ".rr-pick", text: "Hope"
+    end
+    keys :escape
+    assert_selector ".rr-picker", visible: :hidden
+    assert_selector ".rr-cmp-card" # Esc put away the picker only
+  end
 end

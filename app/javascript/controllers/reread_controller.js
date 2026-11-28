@@ -2,6 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 import { Turbo } from "@hotwired/turbo-rails"
 import { csrfToken, fillId } from "lib/request"
 import { focusAtEnd } from "lib/caret"
+import { citeOf } from "lib/notes"
 
 const VIEW_KEY = "reread-labels-view"
 const SORT_KEY = "reread-picker-sort"
@@ -298,15 +299,19 @@ export default class extends Controller {
     return seen
   }
 
-  get #hereLabelIds() { return this.here ? labelIdsOf(this.here) : [] }
+  // The note the picker is for: the note you're on, or (while comparing, from the compare controller) another note or the one
+  // held, labelled by itself and nothing else.
+  get #pickerRow() { return this.pickerRow ? (this.pickerRow.isConnected ? this.pickerRow : null) : this.here } // one labelled alone that has gone: none, not the note you're on
+  get #hereLabelIds() { return this.#pickerRow ? labelIdsOf(this.#pickerRow) : [] }
 
   // Puts the note you're on on the label of this name (made if it's new).
-  #label(name) {
-    if (!this.here?.dataset.noteId) return // a new note can be labelled once its first save makes it
+  #label(name, row = this.here) {
+    if (!row?.dataset.noteId) return // a new note can be labelled once its first save makes it
     const form = this.labelFormTarget
-    form.action = fillId(this.labelsUrlTemplateValue, this.here.dataset.noteId)
+    form.action = fillId(this.labelsUrlTemplateValue, row.dataset.noteId)
     form.querySelector("[name=name]").value = name
     form.requestSubmit()
+    this.element.dispatchEvent(new CustomEvent("reread:labelling", { detail: { row } }))
   }
 
   // ---------- rereading one label ----------
@@ -478,6 +483,18 @@ export default class extends Controller {
     this.take(row)
     const add = row.querySelector(".rr-add")
     if (!add) return
+    this.#openPickerOn(row, add)
+  }
+
+  // Compare's way in: a note other than the one you're on, or the one held, labelled alone, under the button that asked.
+  labelNote(row, anchor) {
+    if (!row?.dataset.noteId || !anchor) return
+    this.#openPickerOn(row, anchor, { alone: true })
+  }
+
+  #openPickerOn(row, add, { alone = false } = {}) {
+    this.pickerRow = alone ? row : null
+    this.pickerInputTarget.placeholder = alone ? `Label ${citeOf(row)} only` : "Label this note"
     this.pickerInputTarget.value = ""
     this.choice = -1
     this.#syncSort()
@@ -610,11 +627,13 @@ export default class extends Controller {
   }
 
   #choose(name) {
+    const row = this.#pickerRow
     this.#closePicker()
-    this.#label(name)
+    this.#label(name, row)
   }
 
   #closePicker() {
+    this.pickerRow = null
     if (this.pickerTarget.hidden) return
     this.pickerTarget.hidden = true
     if (this.pickerTarget.contains(document.activeElement)) document.activeElement.blur()
@@ -623,7 +642,7 @@ export default class extends Controller {
   // A click elsewhere than the cursor's note puts the cursor away. On a phone, with nothing to point with, a tap on a note
   // shows its verbs (again, hides them).
   away(event) {
-    if (!this.pickerTarget.hidden && !this.pickerTarget.contains(event.target) && !event.target.closest(".rr-add")) this.#closePicker()
+    if (!this.pickerTarget.hidden && !this.pickerTarget.contains(event.target) && !event.target.closest(".rr-add, .cmp-add")) this.#closePicker()
     // Not while comparing, nor from something the click took away (the card's ×, emptying the card as it leaves).
     if (this.#comparing || !event.target.isConnected) return
     const row = event.target.closest?.(".rr-row")
