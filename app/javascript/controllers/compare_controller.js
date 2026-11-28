@@ -36,6 +36,7 @@ export default class extends Controller {
     this.onResize = () => this.#covered()
     addEventListener("resize", this.onResize)
     this.element.addEventListener("click", this.clicked = event => this.#click(event))
+    this.element.addEventListener("keydown", this.chipKey = event => this.#chipKey(event))
     this.element.addEventListener("mouseover", this.pointed = event => this.#point(event))
     document.addEventListener("click", this.away = event => this.#away(event))
   }
@@ -44,6 +45,7 @@ export default class extends Controller {
     this.resized.disconnect()
     removeEventListener("resize", this.onResize)
     this.element.removeEventListener("click", this.clicked)
+    this.element.removeEventListener("keydown", this.chipKey)
     this.element.removeEventListener("mouseover", this.pointed)
     document.removeEventListener("click", this.away)
   }
@@ -85,7 +87,7 @@ export default class extends Controller {
     this.element.classList.remove("comparing", "cmp-lighting")
     this.cardTarget.hidden = true
     this.cardTarget.replaceChildren()
-    this.#rows.forEach(row => row.classList.remove("cursor", "cmp-lit"))
+    this.#rows.forEach(row => { row.classList.remove("cursor", "cmp-lit"); this.#plain(row) })
     this.cursor = null
     this.naming = null
     this.#reread?.centre()
@@ -226,6 +228,7 @@ export default class extends Controller {
   #render() {
     this.tabs = this.tabs.filter(tab => this.#rowOf(tab.id))
     this.#renderCard()
+    this.#plain(this.#here)
     this.#renderRows()
     this.#mark()
     this.#covered()
@@ -305,10 +308,23 @@ export default class extends Controller {
     }
   }
 
+  // A row's pills as the reread has them: not toggles (the row that has become the note you're on, or Compare left).
+  #plain(row) {
+    row?.querySelectorAll(".rr-chip[data-label-id]").forEach(chip => {
+      chip.classList.remove("cmp-on")
+      chip.removeAttribute("role")
+      chip.removeAttribute("tabindex")
+      chip.removeAttribute("aria-pressed")
+      chip.removeAttribute("title")
+      chip.style.removeProperty("--c")
+      chip.querySelector(".rr-chip-face")?.removeAttribute("tabindex")
+    })
+  }
+
   // Each other note: "Compare with this" by its reference, and a button per held group (filled when it's in it) and + for a
   // new group of the two.
   #renderRows() {
-    const mine = this.#mine, hereIds = labelIdsOf(this.#here), held = this.tabs.map(tab => tab.id)
+    const mine = this.#mine, hereIds = labelIdsOf(this.#here), labels = this.#labels, held = this.tabs.map(tab => tab.id)
     this.#others.forEach(row => {
       const ids = labelIdsOf(row)
       let hold = row.querySelector(".rr-cmp-hold"), acts = row.querySelector(".rr-cmp-acts")
@@ -333,6 +349,18 @@ export default class extends Controller {
         const on = ids.includes(String(label.id))
         return `<button type="button" class="cmp-put${on ? " on" : ""}" data-put="${label.id}" style="--c: var(--g${label.hue})" aria-pressed="${on}" title="${on ? "Take it out of" : "Put it in"} group ${i + 1}">${i + 1}</button>`
       }).join("") + '<button type="button" class="cmp-put cmp-plus" data-plus title="A new group of these two">+</button>'
+      // A pill on the row puts the note you're on in its group (filled when it is), or takes it out.
+      row.querySelectorAll(".rr-chip[data-label-id]").forEach(chip => {
+        const on = hereIds.includes(chip.dataset.labelId), label = labels.get(chip.dataset.labelId)
+        chip.classList.toggle("cmp-on", on)
+        chip.setAttribute("role", "button")
+        chip.tabIndex = 0
+        chip.setAttribute("aria-pressed", on)
+        if (label) chip.style.setProperty("--c", `var(--g${label.hue})`); else chip.style.removeProperty("--c")
+        chip.title = `${on ? "Take the note you're on out of" : "Put the note you're on in"} this group`
+        chip.querySelector(".rr-chip-face")?.setAttribute("tabindex", "-1")
+        if (this.refocus?.note === row.dataset.noteId && this.refocus.label === chip.dataset.labelId) { this.refocus = null; chip.focus() }
+      })
       row.classList.toggle("along", ids.some(id => hereIds.includes(id)))
       row.classList.toggle("cursor", row.dataset.noteId === this.cursor)
       const passage = row.querySelector(".rr-passage")
@@ -449,7 +477,10 @@ export default class extends Controller {
       return
     }
     const row = t.closest(".rr-row")
-    if (!row || row === this.#here || !row.dataset.noteId || t.closest("a")) return
+    if (!row || row === this.#here || !row.dataset.noteId) return
+    const chip = t.closest(".rr-chip[data-label-id]")
+    if (chip) { event.preventDefault(); return this.#put(chip.dataset.labelId, this.#here) }
+    if (t.closest("a")) return
     if (t.closest(".rr-cmp-hold")) return this.hold(row)
     if (t.closest("[data-put]")) return this.#put(t.closest("[data-put]").dataset.put, row)
     if (t.closest("[data-plus]")) return this.#plus(row)
@@ -463,6 +494,16 @@ export default class extends Controller {
     }
     const passage = t.closest(".rr-passage")
     if (passage) this.#open(passage)
+  }
+
+  // Enter or Space on a focused pill, as a tap.
+  #chipKey(event) {
+    const chip = this.comparing && event.target.matches?.(".rr-chip[data-label-id]") && event.target
+    if (!chip || chip.closest(".rr-row") === this.#here || (event.key !== "Enter" && event.key !== " ")) return
+    event.preventDefault()
+    event.stopPropagation()
+    this.refocus = { note: chip.closest(".rr-row").dataset.noteId, label: chip.dataset.labelId }
+    this.#put(chip.dataset.labelId, this.#here)
   }
 
   // ---------- moving the cursor ----------

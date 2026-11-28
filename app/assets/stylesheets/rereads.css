@@ -165,6 +165,14 @@
 .rr-row .rr-chip:has(.rr-chip-face:hover), .rr-row .rr-chip.current { border-color: var(--accent); color: var(--accent); }
 .rr-row .rr-chip:has(.rr-chip-face:hover) { background: var(--paper); }
 .comparing .rr-chip-face { pointer-events: none; }
+/* While comparing, a pill puts the note you're on in its group: a dot in the group's colour, the whole pill filled
+   when it is. */
+.comparing .rr-row .rr-chip { gap: 5px; cursor: pointer; }
+.comparing .rr-row .rr-chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--ink-faint)); opacity: .55; }
+.comparing .rr-row .rr-chip:is(:hover, :focus-visible) { border-color: var(--c, var(--accent)); color: var(--c, var(--accent)); background: none; }
+.comparing .rr-row .rr-chip.cmp-on { background: var(--c, var(--accent)); border-color: var(--c, var(--accent)); color: var(--paper); }
+.comparing .rr-row .rr-chip.cmp-on::before { background: var(--paper); opacity: .9; }
+.comparing .rr-chip-take { display: none !important; }
 /* While rereading one label, its pill on the note pointed at is divided: the label, then its right side filled in
    accent to remove it. */
 :is(.rr-row:is(:hover, :focus-within, .tapped), .rr-cursor-on .rr-row.here) .rr-chip.current:has(.rr-chip-take),

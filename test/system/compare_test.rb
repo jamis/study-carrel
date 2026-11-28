@@ -223,4 +223,48 @@ class CompareTest < ApplicationSystemTestCase
     find("#reread_note_#{@stands.id} .cmp-put[data-put='#{@group.id}']").click
     assert_selector "#reread_note_#{@stands.id} .rr-chip .lf", exact_text: "group A"
   end
+
+  test "tapping a pill on a note puts the one you're on in its group, and again takes it out" do
+    visit focus_notes_path(@focus, at: @stands.id)
+    keys "g"
+    assert_selector ".rr-cmp-card .cmp-group", count: 0
+
+    pill = "#reread_note_#{@fade.id} .rr-chip[data-label-id='#{@group.id}']"
+    assert_no_selector "#{pill}.cmp-on"
+    find(pill).click
+    assert_selector "#{pill}.cmp-on"
+    assert_selector ".rr-cmp-card .cmp-group", count: 1
+    assert_selector ".rr-cmp-card .cmp-with", text: "with 40:6, 40:7"
+    assert_equal [ @group ], @stands.labels.reload
+    assert_selector ".rr-cmp-card" # still comparing, not rereading the label
+    assert_no_selector ".rr-filter-band", visible: true
+
+    find(pill).click
+    assert_no_selector "#{pill}.cmp-on"
+    assert_selector ".rr-cmp-card .cmp-group", count: 0
+    assert_empty @stands.labels.reload
+  end
+
+  test "a pill still rereads its label's notes outside Compare" do
+    visit focus_notes_path(@focus, at: @fade.id)
+    find("#reread_note_#{@fade.id} .rr-chip-face").click
+    assert_selector ".rr-filter-band"
+    assert_empty @stands.labels.reload
+  end
+
+  test "pills by keyboard keep focus, and are plain again once Compare is left" do
+    visit focus_notes_path(@focus, at: @stands.id)
+    keys "g"
+    pill = "#reread_note_#{@fade.id} .rr-chip[data-label-id='#{@group.id}']"
+    find(pill).send_keys(:enter)
+    assert_selector "#{pill}.cmp-on"
+    assert_equal [ @group ], @stands.labels.reload
+    assert_equal "true", find(pill)["aria-pressed"]
+    assert page.evaluate_script("document.activeElement.matches(#{pill.to_json})")
+
+    keys "g"
+    assert_no_selector ".rr-cmp-card", visible: true
+    assert_nil find(pill)["role"]
+    assert_nil find("#{pill} .rr-chip-face")["tabindex"]
+  end
 end
