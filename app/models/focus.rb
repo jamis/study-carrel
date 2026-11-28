@@ -1,6 +1,7 @@
 class Focus < ApplicationRecord
   belongs_to :user
   has_many :notes, dependent: :destroy
+  has_many :passage_threads, dependent: :destroy
   # Deleting a focus deletes everything written under it. Its notes take their labels with them where no other note
   # carries them (a label lasts only while some note does).
   has_many :detached_notes, -> { ordered }, dependent: :destroy
@@ -25,7 +26,7 @@ class Focus < ApplicationRecord
 
   # The works each focus has notes in, in library order, as [title, how many notes] pairs.
   def self.works_read
-    Work.joins(sections: { units: :notes }).where(notes: { focus_id: select(:id) })
+    Note.placed.where(focus_id: select(:id))
         .group("notes.focus_id", "works.id").order("works.position", "works.id")
         .pluck("notes.focus_id", "works.title", Arel.sql("COUNT(notes.id)"))
         .group_by(&:first).transform_values { |rows| rows.map { |_, title, count| [ title, count ] } }
@@ -37,10 +38,11 @@ class Focus < ApplicationRecord
   # The run the reread goes through: the notes on passages in reading order, then those on the focus as a whole.
   def notes_for_reread = notes_in_reading_order.includes(labels: Label::FACE).to_a + free_notes.to_a
 
+  # A thread's note is placed by its first verse, ahead of a note on that verse alone.
   def notes_in_reading_order
-    notes.includes(:rich_text_content, unit: { section: :work })
-         .joins(unit: { section: :work })
-         .order("works.position", "works.id", "sections.number", "units.number", :created_at, :id)
+    notes.includes(:rich_text_content, :passage_thread, unit: { section: :work })
+         .placed
+         .order("works.position", "works.id", "sections.number", "units.number", Arel.sql("notes.unit_id IS NOT NULL"), :created_at, :id)
   end
 
   # How many of this focus's notes carry each label, keyed by label id.

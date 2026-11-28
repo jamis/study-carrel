@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_09_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_28_120000) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.string "name", null: false
     t.text "body"
@@ -149,10 +149,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_09_120000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "number"
+    t.integer "passage_thread_id"
     t.index ["focus_id", "number"], name: "index_notes_on_focus_id_and_number", unique: true
     t.index ["focus_id", "unit_id"], name: "index_notes_on_focus_id_and_unit_id", unique: true
     t.index ["focus_id"], name: "index_notes_on_focus_id"
+    t.index ["passage_thread_id"], name: "index_notes_on_passage_thread_id", unique: true
     t.index ["unit_id"], name: "index_notes_on_unit_id"
+  end
+
+  create_table "passage_thread_units", force: :cascade do |t|
+    t.integer "passage_thread_id", null: false
+    t.integer "unit_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["passage_thread_id", "unit_id"], name: "index_passage_thread_units_on_passage_thread_id_and_unit_id", unique: true
+    t.index ["passage_thread_id"], name: "index_passage_thread_units_on_passage_thread_id"
+    t.index ["unit_id"], name: "index_passage_thread_units_on_unit_id"
+  end
+
+  create_table "passage_threads", force: :cascade do |t|
+    t.integer "focus_id", null: false
+    t.datetime "closed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["focus_id"], name: "index_passage_threads_one_open_per_focus", unique: true, where: "closed_at IS NULL"
   end
 
   create_table "sections", force: :cascade do |t|
@@ -266,7 +286,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_09_120000) do
   add_foreign_key "note_labels", "labels", on_delete: :cascade
   add_foreign_key "note_labels", "notes", on_delete: :cascade
   add_foreign_key "notes", "foci"
+  add_foreign_key "notes", "passage_threads", on_delete: :cascade
   add_foreign_key "notes", "units"
+  add_foreign_key "passage_thread_units", "passage_threads", on_delete: :cascade
+  add_foreign_key "passage_thread_units", "units", on_delete: :cascade
+  add_foreign_key "passage_threads", "foci", on_delete: :cascade
   add_foreign_key "sections", "works"
   add_foreign_key "sessions", "users"
   add_foreign_key "shelf_items", "collections", on_delete: :cascade

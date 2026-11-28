@@ -141,7 +141,7 @@ class TextLoader
   end
 
   def attached_unit_ids(ids)
-    [ Note, Keep, Visit ].flat_map { it.where(unit_id: ids).distinct.pluck(:unit_id) } +
+    [ Note, Keep, Visit, PassageThreadUnit ].flat_map { it.where(unit_id: ids).distinct.pluck(:unit_id) } +
       Focus.where(last_unit_id: ids).distinct.pluck(:last_unit_id)
   end
 

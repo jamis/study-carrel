@@ -1,0 +1,85 @@
+# A thread gathers verses that make one point, possibly with gaps ("37–38, 40"), and carries a note on them together.
+# It stays within one section. A focus has at most one open thread (the partial unique index); closed ones can be
+# reopened. A thread's note is a real Note, with no unit of its own. (Named PassageThread: a Thread model would shadow
+# Ruby's. The interface says "thread".)
+class PassageThread < ApplicationRecord
+  # A change the thread's rules refuse: a verse from another section, a closed thread, the last verse of one with a note.
+  class Refused < StandardError; end
+
+  belongs_to :focus
+  has_many :passage_thread_units, dependent: :delete_all
+  # In unit order, whatever order the verses came in.
+  has_many :units, -> { order(:number) }, through: :passage_thread_units
+  # Destroyed with it (not left to the foreign key) so that its labels, once unused, go too.
+  has_one :note, dependent: :destroy
+
+  scope :open, -> { where(closed_at: nil) }
+  scope :closed, -> { where.not(closed_at: nil) }
+
+  # Starts a thread on the verse you're on, closing the focus's open one.
+  def self.start!(focus, unit)
+    transaction do
+      focus.passage_threads.open.find_each(&:close!)
+      focus.passage_threads.create!.tap { it.passage_thread_units.create!(unit:) }
+    end
+  end
+
+  def open? = closed_at.nil?
+  def closed? = !open?
+
+  def close! = update!(closed_at: Time.current)
+
+  # Opens it again, closing the focus's open thread, and puts the verse you're on in it.
+  def reopen!(add: nil)
+    transaction do
+      check_section!(add) if add
+      focus.passage_threads.open.where.not(id:).find_each(&:close!)
+      update!(closed_at: nil)
+      add!(add) if add
+    end
+  end
+
+  def add!(unit)
+    raise Refused, "a closed thread takes no verses" if closed?
+
+    check_section!(unit)
+    passage_thread_units.find_or_create_by!(unit:)
+    units.reset
+    self
+  end
+
+  # Takes a verse out. The last of a thread with a note can't go (close it instead); the last of one without deletes
+  # the thread and returns nil.
+  def remove!(unit)
+    return self unless passage_thread_units.exists?(unit:)
+
+    if passage_thread_units.count == 1
+      raise Refused, "close the thread instead of taking out its last verse" if note
+
+      destroy!
+      return nil
+    end
+    passage_thread_units.where(unit:).delete_all
+    units.reset
+    self
+  end
+
+  def first_unit = units.first
+  def section = first_unit&.section
+
+  # "37–38, 40": the verses as runs, in order.
+  def verses_label
+    units.chunk_while { |a, b| b.number == a.number + 1 }
+         .map { |run| run.one? ? run.first.label : "#{run.first.label}–#{run.last.label}" }.join(", ")
+  end
+
+  # "Jeremiah 32:37–38, 40"
+  def reference = section.reference(verses_label)
+
+  private
+
+  def check_section!(unit)
+    here = section
+    raise Refused, "a thread stays within one section" if here && unit.section_id != here.id
+  end
+end

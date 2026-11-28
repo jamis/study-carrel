@@ -1,6 +1,8 @@
 class Note < ApplicationRecord
-  # A free note has no unit: it's on the focus as a whole, not on a passage.
+  # A free note has no unit and no thread: it's on the focus as a whole, not on a passage. A thread's note has no unit
+  # of its own either, but it is on its thread's verses.
   belongs_to :unit, optional: true
+  belongs_to :passage_thread, optional: true
   belongs_to :focus
 
   has_many :note_labels, dependent: :destroy
@@ -14,9 +16,18 @@ class Note < ApplicationRecord
   before_create :take_number, if: :free?
 
   scope :chronological, -> { order(:created_at, :id) }
-  scope :free, -> { where(unit_id: nil) }
+  scope :free, -> { where(unit_id: nil, passage_thread_id: nil) }
 
-  def free? = unit_id.nil?
+  # The unit a note is placed by: its own, or its thread's first verse.
+  FIRST_UNIT_OF_THREAD = "(SELECT u.id FROM passage_thread_units ptu JOIN units u ON u.id = ptu.unit_id " \
+                         "WHERE ptu.passage_thread_id = notes.passage_thread_id ORDER BY u.number LIMIT 1)".freeze
+  # Notes on passages and on threads, joined to where they sit (units, sections, works). Free notes drop out.
+  scope :placed, -> {
+    joins("JOIN units ON units.id = COALESCE(notes.unit_id, #{FIRST_UNIT_OF_THREAD})")
+      .joins("JOIN sections ON sections.id = units.section_id").joins("JOIN works ON works.id = sections.work_id")
+  }
+
+  def free? = unit_id.nil? && passage_thread_id.nil?
 
   # Puts the note on its owner's label of that name (found ignoring case, or made), and returns the label. A blank name
   # is refused.

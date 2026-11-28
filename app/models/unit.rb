@@ -1,6 +1,7 @@
 class Unit < ApplicationRecord
   belongs_to :section
   has_many :notes, dependent: :destroy
+  has_many :passage_thread_units, dependent: :delete_all
   has_many :visits, dependent: :delete_all
   has_many :keeps, dependent: :delete_all
 
