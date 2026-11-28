@@ -44,4 +44,21 @@ class RailTest < ApplicationSystemTestCase
     within("#rail-me") { click_on "Sign out" }
     assert_current_path new_session_path
   end
+
+  test "on a phone a page's head stays fixed at the top while it scrolls, with the content starting under it" do
+    page.current_window.resize_to(400, 800)
+    visit archived_foci_path
+    first = page.evaluate_script("document.querySelector('.page-head').nextElementSibling.getBoundingClientRect().top")
+    assert_operator first, :>=, 44, "the content starts under the head"
+    page.execute_script("document.body.style.minHeight = '3000px'; window.scrollTo(0, 500)")
+    sleep 0.2
+    assert_equal 0, page.evaluate_script("document.querySelector('.page-head').getBoundingClientRect().top")
+    assert page.evaluate_script("document.querySelector('.page-head .page-trail').getBoundingClientRect().right <= document.querySelector('.rail .menu-btn').getBoundingClientRect().left")
+    # The ⋯ is on top of the bar, not under it: a tap reaches it and opens the menu.
+    assert page.evaluate_script("(() => { const b = document.querySelector('.rail .menu-btn').getBoundingClientRect(); return !!document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2).closest('.menu-btn') })()")
+    find(".rail .menu-btn").click
+    assert_selector ".rail .menu-panel.open"
+  ensure
+    page.current_window.resize_to(1400, 1000)
+  end
 end

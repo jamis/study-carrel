@@ -317,7 +317,7 @@
     .rail { position: fixed; top: 8px; right: 6px; height: auto; padding: 0; flex-direction: row; }
     .rail .rail-only, .rail .history-btn { display: none; }
     .rail .phone-only { display: flex; }
-    /* It drops from 48px down and must end above the reader's note sheet (52px handle); a long menu scrolls inside. */
+    /* It drops from 48px down (44px under a page head's bar) and must end above the reader's note sheet (52px handle); a long menu scrolls inside. */
     .rail .menu .menu-panel {
       left: auto; right: 0; top: calc(100% + 4px); overflow-y: auto; overscroll-behavior: contain;
       max-height: calc(100dvh - 48px - 52px - 8px - env(safe-area-inset-bottom));
@@ -710,6 +710,21 @@ a:not(.chip):not(.page-trail a):not(.brand):not(.tick):not(.work-link):not(.menu
 .page-trail li + li::before { content: "›"; margin: 0 7px; color: var(--ink-faint); }
 .page-trail a { color: var(--ink-soft); text-decoration: none; }
 .page-trail a:hover { color: var(--accent); }
+/* On a phone the head is a bar fixed to the top, holding the ⋯ at its right; the page starts under it, and whatever sticks
+   (the compare card) sticks just below it. The trail gives way with an ellipsis before it can run under the ⋯. */
+@media (max-width: 899px) {
+  :root { --bar: 44px; }
+  .page-head { position: fixed; top: 0; left: 0; right: 0; z-index: 20; height: var(--bar); min-height: 0; margin: 0; padding: 0 56px 0 16px; background: var(--bg); }
+  body:has(.page-head) { padding-top: var(--bar); }
+  body:has(.page-head) .rail { top: calc((var(--bar) - 36px) / 2); z-index: 21; } /* over the bar, or a tap on the ⋯ lands on it */
+  html:not(:has(.comparing)) { scroll-padding-top: var(--bar); } /* a row scrolled into view stops under the bar, not behind it (comparing counts the card's top itself) */
+  .page-head > * { min-width: 0; }
+  .page-trail { overflow: hidden; }
+  .page-trail ol { flex-wrap: nowrap; }
+  .page-trail li { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .page-trail li:last-child { flex: 0 1 auto; }
+  .page-actions { flex: none; white-space: nowrap; }
+}
 .page-title { font-size: clamp(26px, 4.5vw, 36px); font-weight: 400; margin: 6px 0 20px; }
 .page-sub { font-family: var(--sans); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 600; margin: 26px 0 10px; }
 .page-empty { color: var(--ink-soft); font-style: italic; }

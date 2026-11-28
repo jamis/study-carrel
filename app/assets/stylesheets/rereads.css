@@ -571,7 +571,6 @@
 @media (max-width: 899px) {
   .reread { display: block; }
   .reread-col { --bleed-l: 8px; --bleed-r: 8px; padding: 14px 8px 60vh; }
-  .reread-col > .page-head { padding: 0 44px 0 8px; }
   .rr-focus { margin-top: 10px; padding: 0 44px 0 8px; }
   .rr-lede, .reread .page-empty, .rr-free-head { margin-left: 16px; }
   .rr-toast { bottom: 76px; max-width: calc(100vw - 32px); }
@@ -595,6 +594,7 @@
   .rr-labels-hint { display: none; }
   .rr-cmp-card { --pad-l: 16px; --pad-r: 12px; }
   .cmp-tabs { padding: 4px 8px 0; }
+  .rr-cmp-card { top: var(--bar); }
   .cmp-tab { flex: 1 1 0; max-width: none; }
   .cmp-holding, .cmp-tab-words, .cmp-with, .cmp-close .wide-only { display: none; }
   .cmp-entry { left: 8px; width: calc(100% - 16px); }

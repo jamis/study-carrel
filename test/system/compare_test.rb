@@ -153,6 +153,32 @@ class CompareTest < ApplicationSystemTestCase
     page.current_window.resize_to(1400, 1000)
   end
 
+  test "on a phone the page head stays fixed at the top, clear of the ⋯, and the card sticks just under it" do
+    10.times { |i| @focus.notes.create!(unit: verse(20 + i), content: "Another note #{i}") }
+    page.current_window.resize_to(400, 800)
+    visit focus_notes_path(@focus, at: @wither.id)
+    keys "g"
+    assert_selector ".rr-cmp-card .cmp-close"
+    page.execute_script("window.scrollTo(0, 600)")
+    sleep 0.3
+    box = page.evaluate_script(<<~JS)
+      (() => {
+        const r = sel => document.querySelector(sel).getBoundingClientRect()
+        const head = r(".page-head"), card = r(".rr-cmp-card"), done = r(".rr-cmp-card .cmp-close"), menu = r(".rail .menu-btn")
+        const trail = r(".page-head .page-trail")
+        return { headTop: head.top, headBottom: head.bottom, cardTop: card.top, doneRight: done.right, menuLeft: menu.left,
+                 menuTop: menu.top, menuBottom: menu.bottom, trailRight: trail.right }
+      })()
+    JS
+    assert_equal 0, box["headTop"], "the head scrolled away"
+    assert_in_delta box["headBottom"], box["cardTop"], 1, "the card isn't just under the head"
+    assert_operator box["menuTop"], :>=, box["headTop"]
+    assert_operator box["menuBottom"], :<=, box["headBottom"], "the ⋯ isn't inside the head"
+    assert_operator box["trailRight"], :<=, box["menuLeft"], "the trail runs under the ⋯"
+  ensure
+    page.current_window.resize_to(1400, 1000)
+  end
+
   test "comparing with other notes under tabs: back and forth between them, the one used longest ago giving way, x putting one away" do
     visit focus_notes_path(@focus, at: @wither.id)
     keys "g"
