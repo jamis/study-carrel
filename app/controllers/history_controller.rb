@@ -1,7 +1,7 @@
 # The recent-places dropdown in the rail: the newest places first, the one on screen included. It needs no focus (none
 # is current after archiving the current one); without one, nothing is marked as noted.
 class HistoryController < ApplicationController
-  SHOWN = 8
+  SHOWN = 20
 
   def index
     @visits = Current.user.visits.recent.limit(SHOWN).includes(unit: { section: :work })
