@@ -253,6 +253,8 @@ export default class extends Controller {
     const groups = mine.map((label, i) => {
       const others = rows.filter(row => row !== here && labelIdsOf(row).includes(String(label.id)))
       const naming = this.naming === String(label.id)
+      // The focus's tally, so notes a ?label= filter hides still count; no figure for a label on this note alone.
+      const count = Math.max(label.count || 0, others.length + 1)
       return `<li class="cmp-group" data-label-id="${label.id}" style="--c: var(--g${label.hue})">
         <span class="cmp-num">${i + 1}</span>
         <span class="cmp-g-body">
@@ -260,6 +262,7 @@ export default class extends Controller {
             ? `<input class="cmp-name" type="text" maxlength="40" value="${escapeHtml(label.named ? stripTags(label.face) : "")}" placeholder="Words for it (optional)" aria-label="Name"><span class="cmp-name-error" hidden></span>`
             : peek("face", label.face, "span")}
           <span class="cmp-with">${others.length ? `with ${others.map(row => `<button type="button" class="cmp-jump" data-note-id="${row.dataset.noteId}" data-fn-note="${row.dataset.noteId}" data-fn-from="${here.dataset.noteId}" title="${escapeHtml(citeOf(row))}">${condensedCite(shortCite(citeOf(row), cite))}</button>`).join(", ")}` : "just this note, so far"}</span>
+          ${count > 1 ? `<span class="cmp-count" role="img" aria-label="${count} notes carry this label" title="${count} notes carry this label">(${count})</span>` : ""}
           <span class="cmp-g-acts">${naming ? "" : `<button type="button" data-name="${label.id}">${label.named ? "rename" : "name it"}</button> · `}<button type="button" data-leave="${label.id}" title="Remove this note from the group">remove</button></span>
         </span>
       </li>`

@@ -25,6 +25,7 @@ class CompareTest < ApplicationSystemTestCase
       assert_selector ".cmp-group", count: 1
       assert_selector ".cmp-group .lf", text: /group A All flesh is grass/i
       assert_selector ".cmp-with", text: "with 40:6"
+      assert_selector ".cmp-group .cmp-count", text: "(2)" # 40:6 and the note you're on
     end
     assert_no_selector ".rr-row.here", visible: true
 
@@ -34,6 +35,7 @@ class CompareTest < ApplicationSystemTestCase
     keys "1"
     assert_selector ".rr-row.cursor .rr-cmp-tools .rr-cmp-acts .cmp-put.on", text: "1"
     assert_selector ".rr-cmp-card .cmp-with", text: "with 40:6, 40:8"
+    assert_selector ".rr-cmp-card .cmp-group:first-child .cmp-count", text: "(3)"
     assert_equal [ @group ], @stands.labels.reload
 
     # On to 40:13: a new group of the two.
@@ -57,6 +59,7 @@ class CompareTest < ApplicationSystemTestCase
     # Taking 40:8 back out, with the mouse.
     find(".rr-row", text: "The word stands").find(".cmp-put", text: "1").click
     assert_selector ".rr-cmp-card .cmp-with", text: "with 40:6"
+    assert_selector ".rr-cmp-card .cmp-group:first-child .cmp-count", text: "(2)"
     assert_empty @stands.labels.reload
 
     # Enter moves the card to the note at the cursor; the × goes back to the reread, on it.
@@ -66,6 +69,26 @@ class CompareTest < ApplicationSystemTestCase
     assert_no_selector ".rr-cmp-card", visible: true
     assert_selector ".rr-row.here", text: "Who hath directed"
     assert_selector ".rr-row.here .rr-chip", text: "counsel"
+  end
+
+  test "a group's count is the notes carrying its label, even those a ?label= filter hides; a group of one has none" do
+    other = @wither.group_with!(@counsel) # 40:7 and 40:13; the filter below shows only @group's notes
+    visit focus_notes_path(@focus, label: @group.id, at: @wither.id)
+    assert_no_selector ".rr-row", text: "Who hath directed"
+    keys "g"
+    within(".rr-cmp-card .cmp-group[data-label-id='#{other.id}']") do
+      assert_selector ".cmp-with", text: "just this note, so far"
+      assert_selector ".cmp-count", text: "(2)"
+      assert_selector ".cmp-count[aria-label='2 notes carry this label']"
+    end
+    keys :escape
+    keys "g"
+
+    @stands.label!("solo")
+    visit focus_notes_path(@focus, at: @stands.id)
+    keys "g"
+    assert_selector ".rr-cmp-card .cmp-group", text: /solo/i
+    assert_no_selector ".rr-cmp-card .cmp-count"
   end
 
   test "the card keeps the held note to a line each, the whole entry over it with p or a click; Esc closes it, then goes back" do
@@ -235,6 +258,7 @@ class CompareTest < ApplicationSystemTestCase
     assert_selector "#{pill}.cmp-on"
     assert_selector ".rr-cmp-card .cmp-group", count: 1
     assert_selector ".rr-cmp-card .cmp-with", text: "with 40:6, 40:7"
+    assert_selector ".rr-cmp-card .cmp-count", text: "(3)"
     assert_equal [ @group ], @stands.labels.reload
     assert_selector ".rr-cmp-card" # still comparing, not rereading the label
     assert_no_selector ".rr-filter-band", visible: true

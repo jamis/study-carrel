@@ -526,9 +526,10 @@
 }
 .cmp-group.has .cmp-num { box-shadow: 0 0 0 3px var(--paper), 0 0 0 4px var(--c); }
 .cmp-g-body { display: flex; gap: 10px; align-items: baseline; min-width: 0; flex: 1; }
-.cmp-with, .cmp-g-acts { flex: none; font-family: var(--sans); font-size: 11.5px; color: var(--ink-faint); }
+.cmp-with, .cmp-count, .cmp-g-acts { flex: none; font-family: var(--sans); font-size: 11.5px; color: var(--ink-faint); }
 /* A group's notes are what you compare by, so they keep their room (up to most of the line) and its face gives way. */
 .cmp-group .peek-face { flex: 1 1 auto; }
+.cmp-count { margin-left: -4px; } /* snug against the list it counts */
 .cmp-with { flex: 0 0 auto; max-width: 50%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cmp-g-acts { margin-left: auto; opacity: 0; transition: opacity .15s; }
 .cmp-group:hover .cmp-g-acts, .cmp-group:focus-within .cmp-g-acts { opacity: 1; }
