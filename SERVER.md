@@ -30,7 +30,7 @@ mkdir -p ~deploy/.ssh && cp ~/.ssh/authorized_keys ~deploy/.ssh/ && chown -R dep
 
 su - deploy
 curl https://mise.run | sh
-~/.local/bin/mise use -g ruby@4.0.7     # matches .ruby-version
+~/.local/bin/mise use -g ruby@4.0.10    # matches .ruby-version
 exit
 ```
 
