@@ -366,5 +366,4 @@ class RereadWaysInTest < ActionDispatch::IntegrationTest
     assert_select "a[href=?]", focus_reread_path(@focus), 0
     assert_select ".card-notes a[href=?]", focus_notes_path(@focus)
   end
-
 end

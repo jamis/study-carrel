@@ -1,4 +1,6 @@
-<%= render partial: "passage_thread_notes/editor", formats: [ :html ], locals: { thread: @thread, note: (@note if @note.persisted?), focus: @focus } %>
+<%# On the reread page, the note's text in its row, for when the editor moves on (empty if the note was cleared). Only
+    streams: Turbo puts anything else in a reply into the page, where a copy of the editor would come to life. %>
+<%= turbo_stream.update dom_id(@note, :reread_text) do %><%= @note.content if @note.persisted? %><% end %>
 <%# A note saved under a focus that isn't current changes nothing of the current focus's on the page. %>
 <% if @focus == Current.focus %>
   <%= turbo_stream.update_all ".focus-notes-count", @focus.notes.count.nonzero?.to_s %>

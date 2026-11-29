@@ -77,11 +77,13 @@ class PassageThread < ApplicationRecord
     self
   end
 
-  # The thread as the reader's script gets it (JSON), with its verses' first lines and a preview of its note.
+  # The thread as the reader's script gets it (JSON), with its verses' first lines (and whether each has a note of its
+  # own) and a preview of its note.
   def reader_state
+    noted = focus.notes.where(unit_id: units.map(&:id)).pluck(:unit_id).to_set
     {
       id:, open: open?, closed_at: closed_at&.iso8601(3), verses_label:, reference:,
-      verses: units.map { { id: it.id, number: it.number, label: it.label, text: it.body.truncate(160) } },
+      verses: units.map { { id: it.id, number: it.number, label: it.label, text: it.body.truncate(160), noted: noted.include?(it.id) } },
       note: note&.content&.to_plain_text&.squish&.truncate(200)
     }
   end

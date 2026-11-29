@@ -433,7 +433,8 @@
   .thread-pill { display: inline-flex; align-items: stretch; margin-left: 8px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--rule)); border-radius: 999px; font-size: 13px; overflow: hidden; }
   .thread-pill > * { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 5px 11px; color: var(--accent); white-space: nowrap; font: inherit; font-variant-numeric: tabular-nums; }
   .thread-pill button { cursor: pointer; }
-  .thread-pill .thread-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .thread-pill .thread-label { min-width: 0; }
+  .thread-label span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .thread-pill button:hover { background: var(--accent-soft); }
   .thread-pill .thread-tog { border-left: 1px solid color-mix(in srgb, var(--accent) 30%, var(--rule)); color: var(--ink-soft); }
   .thread-pill .thread-tog.in { color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
@@ -609,6 +610,20 @@
   .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .pane[hidden] { display: none; }
 
+  /* The Thread tab, there while there's a thread to show: the row wraps when the three don't fit. */
+  .tabs:has(.tab-thread:not([hidden])) { flex-wrap: wrap; }
+  .tab-thread { flex: 0 1 auto; color: var(--accent); }
+  .tab-thread:hover, .tab-thread[aria-selected="true"] { color: var(--accent); }
+  .tab-thread[hidden] { display: none; }
+  .tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* Its note takes only the room it needs, so what's said of the thread follows it. */
+  #sheet_pane_thread { overflow-y: auto; }
+  #sheet_pane_thread .composer { flex: 0 1 auto; min-height: 7.5rem; }
+  .thread-own { flex: none; margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--rule); font: 13px/1.5 var(--sans); color: var(--ink-faint); }
+  .thread-foot { flex: none; display: flex; align-items: center; gap: 10px; margin-top: 18px; padding-bottom: 8px; font: 12px/1.4 var(--sans); color: var(--ink-faint); }
+  .thread-foot button { flex: none; border: 1px solid var(--rule); border-radius: 6px; padding: 4px 9px; background: none; font: 12.5px var(--sans); color: var(--ink-soft); white-space: nowrap; cursor: pointer; }
+  .thread-foot button:hover { color: var(--accent); background: var(--accent-soft); }
+
   /* The focus tab: a list, not an open editor. A blank slip to start a note on the whole focus, then those notes,
      newest first; the one you open becomes its editor in place. */
   .fs-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -10px; padding: 0 10px 12px; }
@@ -695,7 +710,8 @@
     .side { display: none; }
     /* The pill sits at the right of the steps row, on the sheet's handle, so it's always in view. */
     .thread-pill, .thread-start { margin-left: auto; min-width: 0; }
-    .thread-pill > * { min-height: 36px; }
+    .thread-pill > * { min-height: 36px; padding-inline: 8px; }
+    .thread-pill .thread-label .tw { display: none; } /* the room goes to the verses */
     .thread-offer { left: 8px; }
     /* No margin to hang verse numbers in on a phone: they run inline. */
     .agg .tv2 .vn { position: static; margin-right: .3em; vertical-align: .6em; }
@@ -730,7 +746,8 @@
     }
     .panel-handle::before { content: ""; position: absolute; top: 6px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: var(--rule); }
     .handle-tab { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
-    .panel:not(.on-focus) .handle-focus, .panel.on-focus .handle-unit { display: none; }
+    .panel:not(.on-focus) .handle-focus, .panel:not(.on-thread) .handle-thread, .panel:is(.on-focus, .on-thread) .handle-unit { display: none; }
+    .panel-handle .handle-thread .ref { max-width: 68%; color: var(--accent); letter-spacing: .12em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .panel.open .handle-tab { visibility: hidden; }
     .panel-handle .ref { flex: 0 1 auto; max-width: 55%; }
     .panel.open .panel-handle .preview { display: none; }

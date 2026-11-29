@@ -8,7 +8,7 @@
       data-lectio-note-url-template-value="<%= unit_note_path("{id}") %>"
       data-lectio-others-url-template-value="<%= unit_foci_path("{id}") %>"
       data-lectio-focus-id-value="<%= @focus.id %>"
-      data-action="note:saved@window->lectio#noteSaved keep:changed@window->lectio#keepChanged back-slip:marks->lectio#searchMarks lectio:changed@window->thread#moved keydown@document->thread#key turbo:before-cache@document->thread#reset click@window->thread#away"
+      data-action="note:saved@window->lectio#noteSaved keep:changed@window->lectio#keepChanged back-slip:marks->lectio#searchMarks lectio:changed@window->thread#moved keydown@document->thread#key turbo:before-cache@document->thread#reset click@window->thread#away note:text@window->thread#noteText note:saved@window->thread#noteSaved"
       data-lectio-base-value="<%= reading_path(@section.work.slug, @section.number) %>"
       data-lectio-ref-template-value="<%= @section.reference_template %>"
       data-lectio-ref-unit-template-value="<%= @section.reference_unit_template %>"
@@ -112,17 +112,23 @@
     <button class="side side-next" type="button" tabindex="-1" aria-hidden="true" data-lectio-target="nextSide" data-action="lectio#next" <%= "hidden" unless next_label %>><span>›</span></button>
   </div>
 
-  <%# The note sheet, turned between two tabs: the passage's note, and the focus (its notes on the whole focus). The tab
-      stays put as the verse changes; f turns it. On phones, a bottom sheet whose handle shows the tab it's on. %>
+  <%# The note sheet, turned between its tabs: the passage's note, the thread's (while there's one to show; filled in by
+      focus_sheet_controller from what thread_controller says), and the focus (its notes on the whole focus). The tab
+      stays put as the verse changes; f turns to the focus and back. On phones, a bottom sheet whose handle shows the
+      tab it's on. %>
   <% free_count = @free_notes.size %>
   <aside class="panel" data-controller="sheet focus-sheet"
          data-focus-sheet-next-value="<%= @focus.free_notes_numbered + 1 %>"
          data-focus-sheet-new-url-value="<%= new_focus_note_path(@focus) %>"
-         data-action="keydown.esc@window->focus-sheet#escape keydown.esc@window->sheet#escape keydown@document->focus-sheet#key note:text@window->focus-sheet#text note:saved@window->focus-sheet#saved focus:chose@window->focus-sheet#chose">
+         data-action="keydown.esc@window->focus-sheet#escape keydown.esc@window->sheet#escape keydown@document->focus-sheet#key note:text@window->focus-sheet#text note:saved@window->focus-sheet#saved focus:chose@window->focus-sheet#chose thread:open@window->focus-sheet#openThread thread:moved@window->focus-sheet#moved">
     <button class="panel-handle" type="button" aria-expanded="false" data-sheet-target="handle" data-action="sheet#toggle">
       <span class="handle-tab handle-unit">
         <span class="ref" title="<%= unit_ref(@section, @current) %>" data-lectio-target="ref"><%= unit_ref_parts(@section, @current) %></span>
         <span class="preview<%= " empty" if note_text.blank? %>" data-focus-sheet-target="unitPreview"><%= note_text.presence || "Write a note" %></span>
+      </span>
+      <span class="handle-tab handle-thread">
+        <span class="ref" data-focus-sheet-target="threadName"></span>
+        <span class="preview empty" data-focus-sheet-target="threadPreview"></span>
       </span>
       <span class="handle-tab handle-focus">
         <span class="panel-label">Focus</span>
@@ -135,6 +141,8 @@
               data-focus-sheet-target="tab" data-tab="unit" data-action="focus-sheet#pick">
         <span class="tab-name">Note ·</span><span class="ref" title="<%= unit_ref(@section, @current) %>" data-lectio-target="ref"><%= unit_ref_parts(@section, @current) %></span><span class="tab-under" title="Under another focus"></span>
       </button>
+      <button class="tab tab-thread" type="button" role="tab" id="sheet_tab_thread" aria-controls="sheet_pane_thread" aria-selected="false" title="The thread's note (⇧T)"
+              data-focus-sheet-target="tab threadTab" data-tab="thread" data-action="focus-sheet#pick" hidden></button>
       <button class="tab tab-focus" type="button" role="tab" id="sheet_tab_focus" aria-controls="sheet_pane_focus" aria-selected="false" title="Notes on the whole focus (f)"
               data-focus-sheet-target="tab" data-tab="focus" data-action="focus-sheet#pick">
         <%= render "foci/mark" %>The focus<span class="tab-count" data-focus-sheet-target="count"><%= "(#{free_count})" if free_count.positive? %></span><kbd class="key">f</kbd>
@@ -144,6 +152,11 @@
       <div class="composer">
         <%= render "unit_notes/editor", unit: @current, note: @notes_by_unit[@current.id], focus: @focus %>
       </div>
+    </section>
+    <section class="pane" id="sheet_pane_thread" role="tabpanel" aria-labelledby="sheet_tab_thread" data-focus-sheet-target="pane" data-tab="thread" hidden>
+      <div class="composer" data-focus-sheet-target="threadEditor"></div>
+      <p class="thread-own" data-focus-sheet-target="threadOwn" hidden></p>
+      <div class="thread-foot" data-focus-sheet-target="threadFoot"></div>
     </section>
     <%= render "readings/focus_pane", focus: @focus, notes: @free_notes %>
   </aside>

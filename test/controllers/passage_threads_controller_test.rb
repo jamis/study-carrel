@@ -29,6 +29,14 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
     assert_nil json["thread"]["note"]
   end
 
+  test "the thread says which of its verses have a note of their own under its focus" do
+    @focus.notes.create!(unit: verse(5), content: "Five's own")
+    users(:one).foci.create!(title: "Other").notes.create!(unit: verse(3), content: "Elsewhere")
+    thread = started(3)
+    post focus_thread_units_path(@focus, thread), params: { unit_id: verse(5).id }, as: :json
+    assert_equal [ false, true ], json["thread"]["verses"].map { it["noted"] }
+  end
+
   test "starting one closes the open one" do
     first = started(3)
     post focus_threads_path(@focus), params: { unit_id: verse(8).id }, as: :json
@@ -216,6 +224,16 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
     assert_equal note.id.to_s, response.headers["X-Note-Id"]
     assert_select "turbo-stream[action=update][targets=?]", ".focus-notes-count" do
       assert_select "template", "1"
+    end
+  end
+
+  test "a save answers with streams only: no second editor for the page to take in" do
+    thread = started(3)
+    put focus_thread_note_path(@focus, thread), params: { note: { content: "Together." } }, as: :turbo_stream
+    assert_select "form", 0
+    assert_select "turbo-frame", 0
+    assert_select "turbo-stream[action=update][target=?]", "reread_text_note_#{thread.reload.note.id}" do
+      assert_select "template", /Together\./
     end
   end
 

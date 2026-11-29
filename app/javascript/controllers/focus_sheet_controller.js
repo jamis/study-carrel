@@ -1,33 +1,113 @@
 import { Controller } from "@hotwired/stimulus"
 import { focusAtEnd } from "lib/caret"
+import { settled } from "lib/saves"
 
 const TAB_KEY = "reader-sheet-tab"
+const TW = `<svg class="tw" viewBox="0 0 15 12" aria-hidden="true"><path d="M1 9c2.5 0 2.5-6 5-6s2.5 6 5 6c1.6 0 2.4-2.2 3-4"/><circle cx="14" cy="3" r=".9" fill="currentColor" stroke="none"/></svg>`
 
-// The reader's note sheet, turned between two tabs: the passage's note and the focus. The tab stays put as the verse
-// changes, and for the sitting (sessionStorage); f turns it. The focus tab lists the notes on the whole focus, newest
+// The reader's note sheet, turned between its tabs: the passage's note, a thread's note, and the focus. The tab stays
+// put as the verse changes, and for the sitting (sessionStorage); f turns to the focus and back. The Thread tab is there
+// only while thread_controller names a thread (the thread value): without one the passage's note shows in its place,
+// until there's one again. It is that thread's note, the verses with notes of their own, and Close or Reopen. The focus tab lists the notes on the whole focus, newest
 // first, under a "+ New note" slip (n): a note opens as an editor in its place, one at a time, and stays open until
 // Esc or another is opened; a new one left empty goes. A new note is made, and handed its number, by its first save
-// (the reply puts its number in its head). On phones the sheet's handle shows the tab it's on.
+// (the reply puts its number in its head). On phones the sheet's handle shows the tab it's on, and a change of verse
+// turns the Thread tab back to the passage's note.
 export default class extends Controller {
-  static targets = ["tab", "pane", "slip", "notes", "row", "newRow", "head", "count", "unitPreview", "focusPreview", "back"]
-  static values = { next: Number, newUrl: String }
+  static targets = ["tab", "pane", "slip", "notes", "row", "newRow", "head", "count", "unitPreview", "focusPreview", "back",
+    "threadTab", "threadName", "threadPreview", "threadEditor", "threadOwn", "threadFoot"]
+  static values = { next: Number, newUrl: String, thread: Object }
 
   connect() {
     this.focusText = ""
-    this.#show(this.#stored === "focus" ? "focus" : "unit")
+    const stored = this.#stored || "unit"
+    // On phones a new page is a new passage, and the handle starts on its note.
+    this.#show(stored === "thread" && this.#onPhone ? "unit" : stored)
   }
 
-  get tab() { return this.element.classList.contains("on-focus") ? "focus" : "unit" }
+  get tab() { return ["thread", "focus"].find(tab => this.element.classList.contains(`on-${tab}`)) || "unit" }
 
   pick(event) { this.#show(event.currentTarget.dataset.tab) }
 
+  // Turns to a tab, and remembers it as the one chosen.
   #show(tab) {
+    this.chosen = this.#stored = tab
+    this.#turn()
+  }
+
+  #turn() {
+    const tab = this.chosen === "thread" && !this.threadValue.id ? "unit" : this.chosen
+    this.element.classList.toggle("on-thread", tab === "thread")
     this.element.classList.toggle("on-focus", tab === "focus")
     this.tabTargets.forEach(t => t.setAttribute("aria-selected", t.dataset.tab === tab))
     this.paneTargets.forEach(p => p.hidden = p.dataset.tab !== tab)
-    this.#stored = tab
     this.#preview()
   }
+
+  // ---------- the thread's note ----------
+
+  threadValueChanged(thread) {
+    this.threadTabTarget.hidden = !thread.id
+    this.#loadThreadEditor(thread)
+    if (thread.id) {
+      const name = `Thread · ${thread.label}${thread.open ? "" : " (closed)"}`
+      this.threadTabTarget.innerHTML = `${TW}<span class="tab-label"></span>`
+      this.threadTabTarget.lastChild.textContent = this.threadNameTarget.textContent = name
+      this.threadPreviewTarget.textContent = thread.note || "No note yet"
+      this.threadPreviewTarget.classList.toggle("empty", !thread.note)
+      this.#fillOwn(thread.own)
+      this.#fillFoot(thread)
+    }
+    if (this.chosen) this.#turn()
+  }
+
+  // One editor, for the thread named: swapped only for another thread, so it isn't reloaded as you read. The old one
+  // saves itself as it goes, and a thread come back to loads once its save is in.
+  async #loadThreadEditor({ id, url }) {
+    const frame = this.threadEditorTarget.querySelector("turbo-frame")
+    if (frame && frame.dataset.thread === String(id)) return
+    frame?.remove()
+    if (!id) return
+    const fresh = document.createElement("turbo-frame")
+    fresh.id = "thread_note_editor"
+    fresh.dataset.thread = id
+    this.threadEditorTarget.append(fresh)
+    await new Promise(done => setTimeout(done)) // an editor just removed starts its save as it disconnects
+    await settled(`thread-${id}`)
+    if (fresh.isConnected) fresh.src = url
+  }
+
+  #fillOwn(labels) {
+    this.threadOwnTarget.hidden = !labels.length
+    this.threadOwnTarget.textContent = labels.length === 1
+      ? `${labels[0]} has a note of its own, kept apart from this one.`
+      : `${labels.join(", ")} have notes of their own, kept apart from this one.`
+  }
+
+  // Redrawn only when it changes, so a button keeps the keyboard's place.
+  #fillFoot({ id, open }) {
+    const key = `${id}:${open}`
+    if (this.threadFootTarget.dataset.thread === key) return
+    this.threadFootTarget.dataset.thread = key
+    const focused = this.threadFootTarget.contains(document.activeElement)
+    this.threadFootTarget.innerHTML = open
+      ? `<button type="button" data-action="thread#close">Close the thread</button><span>When it's all there. Reopen it any time to add more.</span>`
+      : `<button type="button" data-action="thread#reopen" data-id="${Number(id)}">Reopen</button><span>Closed. Its note can still be written; reopen it to add or take out verses.</span>`
+    if (focused) this.threadFootTarget.querySelector("button").focus()
+  }
+
+  // ⇧T, or the pill's label.
+  openThread() {
+    this.#show("thread")
+    this.#openOnPhone()
+  }
+
+  // On phones the handle follows what you're reading: a new verse turns the Thread tab back to the passage's note.
+  moved() {
+    if (this.chosen === "thread" && this.#onPhone) this.#show("unit")
+  }
+
+  get #onPhone() { return Boolean(this.element.querySelector(".panel-handle").offsetParent) }
 
   key(event) {
     if (event.target.closest("input, textarea, [contenteditable]") || event.metaKey || event.ctrlKey || event.altKey) return
@@ -171,7 +251,9 @@ export default class extends Controller {
   // ---------- the phone's handle ----------
 
   // The editors report their text as it loads and changes (note:text): the passage's, or the open note on the focus.
+  // (The thread's comes round through thread_controller, in the thread value.)
   text({ detail: { text, element } }) {
+    if (element?.closest("#sheet_pane_thread")) return
     if (element?.closest(".fs-note")) {
       this.focusText = text
       this.#preview()

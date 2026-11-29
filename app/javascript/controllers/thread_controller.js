@@ -5,7 +5,8 @@ import { csrfToken } from "lib/request"
 // A thread gathers verses that make one point, with a note on them together (see docs/plans/threads.md). This puts it
 // in the reader, beside lectio: the pill in the steps row (start one, add or take out the verse you're on, close,
 // reopen), the thread previewed over the focus while you're on a verse outside it, and, on one of its verses, the
-// thread read together in the passage's place with the verse you're on set apart. The server's answers are the truth:
+// thread read together in the passage's place with the verse you're on set apart. It also tells the note sheet which
+// thread its Thread tab is for (focus_sheet_controller draws it). The server's answers are the truth:
 // each change is sent, and the thread it answers with is what's drawn. The page starts from the JSON embedded in it
 // (this chapter's threads, and the open one from wherever it is), which this keeps current as it goes.
 //
@@ -42,6 +43,8 @@ export default class extends Controller {
     this.body = this.element.querySelector("[data-lectio-target=body]")
     this.choosing = false
     this.busy = false
+    this.which = 0 // of the closed threads holding the verse you're on, newest first
+    this.panel = this.element.querySelector(".panel")
     // The verses above the one you're on change height with the window; the focus follows.
     this.observer = new ResizeObserver(() => this.place())
     this.observer.observe(this.aggTarget)
@@ -64,12 +67,18 @@ export default class extends Controller {
     return this.threads.filter(t => !t.open && this.local(t)).sort((a, b) => (Date.parse(b.closed_at) || 0) - (Date.parse(a.closed_at) || 0))
   }
 
+  get holding() { return this.closed.filter(t => this.holds(t, this.uid)) }
+
   // The thread to read together here: the open one if it holds the verse, else a closed one that does.
   get shown() {
     const open = this.open
     if (open && this.holds(open, this.uid)) return open
-    return this.closed.find(t => this.holds(t, this.uid))
+    const holding = this.holding
+    return holding[this.which % holding.length]
   }
+
+  // The sheet's Thread tab is for the open thread, wherever you are; with none open, for the closed one read here.
+  get tabbed() { return this.open || this.shown }
 
   // ---------- drawing ----------
 
@@ -79,6 +88,13 @@ export default class extends Controller {
     this.renderPreview(open)
     this.renderTogether(shown)
     this.renderSlot(open, shown)
+    this.renderTab()
+  }
+
+  renderTab() {
+    const t = this.tabbed
+    const state = t ? { id: t.id, label: t.verses_label, open: t.open, note: t.note, url: `${this.urlValue}/${t.id}/note`, own: t.verses.filter(v => v.noted).map(v => v.label) } : {}
+    this.panel.setAttribute("data-focus-sheet-thread-value", JSON.stringify(state))
   }
 
   // By the reference: that the verse is in the open thread, or in a closed one (offering to reopen it while another is open).
@@ -87,8 +103,13 @@ export default class extends Controller {
     const here = shown === open
     const together = shown.verses.length > 1
     const words = here ? (together ? `in the thread · ${shown.verses_label}` : "the thread starts here") : `a thread · ${shown.verses_label}`
-    this.markTarget.innerHTML = `<span class="in-thread${here ? "" : " was"}">${TW} ${text(words)}</span>` +
+    const holding = here ? [] : this.holding
+    const many = holding.length > 1
+      ? `<button type="button" class="head-btn" data-action="thread#another" title="This verse is in ${holding.length} threads">${holding.indexOf(shown) + 1} of ${holding.length} ›</button>` : ""
+    const switching = this.markTarget.querySelector("[data-action='thread#another']") === document.activeElement
+    this.markTarget.innerHTML = `<span class="in-thread${here ? "" : " was"}">${TW} ${text(words)}</span>` + many +
       (!here && open ? `<button type="button" class="head-btn" data-action="thread#reopen" data-id="${shown.id}" title="Reopening it closes ${text(open.verses_label)}">Reopen</button>` : "")
+    if (switching) this.markTarget.querySelector("[data-action='thread#another']")?.focus()
   }
 
   // Over the focus, while the open thread doesn't hold the verse you're on: a line a verse, four at most.
@@ -171,14 +192,15 @@ export default class extends Controller {
   // take out when the thread is in this chapter); a closed one's verse, a dashed pill to reopen it.
   renderSlot(open, shown) {
     const label = this.verses.get(this.uid)?.label
+    const name = (t) => `<button type="button" class="thread-label" data-action="thread#openTab" title="The thread's note (⇧T)">${TW}<span>${text(t.verses_label)}</span></button>`
     let html = ""
     if (open) {
       const here = this.holds(open, this.uid)
-      html = `<span class="thread-pill"><span class="thread-label">${TW} ${text(open.verses_label)}</span>` +
+      html = `<span class="thread-pill">${name(open)}` +
         (this.local(open) ? `<button type="button" class="thread-tog${here ? " in" : ""}" data-action="thread#toggle" title="${here ? `Take ${text(label)} out of the thread` : `Add ${text(label)} to the thread`} (t)">${here ? "✓" : "+"} ${text(label)}</button>` : "") +
         `<button type="button" class="thread-shut" data-action="thread#close" title="Close the thread: it's all there (c)">Close</button></span>`
     } else if (shown) {
-      html = `<span class="thread-pill closed"><span class="thread-label">${TW} ${text(shown.verses_label)}</span>` +
+      html = `<span class="thread-pill closed">${name(shown)}` +
         `<button type="button" class="thread-reopen" data-action="thread#reopen" data-id="${shown.id}" title="Reopen it to add or take out verses (t)">Reopen</button></span>`
     } else {
       html = `<button type="button" class="step thread-start" data-action="thread#toggle" title="Start a thread with ${text(label)}, or add it to one you've closed (t)">${TW} Thread</button>`
@@ -208,6 +230,7 @@ export default class extends Controller {
     this.previewTarget.replaceChildren()
     this.markTarget.replaceChildren()
     this.slotTarget.replaceChildren()
+    this.panel.setAttribute("data-focus-sheet-thread-value", "{}") // its editor goes, saving, and comes back fresh
     this.element.querySelector(".reader-col")?.style.removeProperty("--above")
     this.persist()
   }
@@ -221,9 +244,45 @@ export default class extends Controller {
   // ---------- going to a verse ----------
 
   moved({ detail: { number } }) {
+    if (number !== this.current) {
+      this.which = 0
+      this.dispatch("moved", { target: window })
+    }
     this.current = number
     this.choosing = false
     this.render()
+  }
+
+  // "1 of 2 ›": the next of the closed threads holding this verse.
+  another() {
+    this.moving(() => {
+      this.which = (this.which + 1) % this.holding.length
+      this.render()
+    })
+  }
+
+  // ⇧T, or the pill's label: the sheet, turned to the thread's note.
+  openTab() {
+    if (this.tabbed) this.dispatch("open", { target: window })
+  }
+
+  // ---------- what the sheet's editors report ----------
+
+  // The thread's note as it reads now, for the handle and the offer of threads to reopen.
+  noteText({ detail: { text, element } }) {
+    const thread = this.threads.find(t => element.dataset.autosaveKeyValue === `thread-${t.id}`)
+    if (!thread) return
+    thread.note = text || null
+    this.renderTab()
+  }
+
+  // A verse's own note saved or cleared under this focus.
+  noteSaved({ detail: { unitId, focusId, noted } }) {
+    if (focusId !== Number(this.element.dataset.lectioFocusIdValue)) return
+    const verses = this.threads.flatMap(t => t.verses).filter(v => v.id === unitId)
+    if (!verses.length) return
+    verses.forEach(v => v.noted = noted)
+    this.renderTab()
   }
 
   goto(event) {
@@ -289,7 +348,8 @@ export default class extends Controller {
     if (event.target.closest("select") || event.isComposing) return
     if (event.key === "Escape" && this.choosing) return this.cancel()
     if (event.repeat) return
-    if (event.key === "t") { event.preventDefault(); this.toggle() }
+    if (event.key === "T") { event.preventDefault(); this.openTab() }
+    else if (event.key === "t") { event.preventDefault(); this.toggle() }
     else if (event.key === "c") { event.preventDefault(); this.close() }
   }
 
@@ -297,7 +357,24 @@ export default class extends Controller {
   async send(method, path, body = undefined) {
     if (this.busy) return // one change at a time: the next is decided from what this one answers
     this.busy = true
-    try { await this.sendNow(method, path, body) } finally { this.busy = false }
+    // A thread's note still on its way goes first: the change may swap its editor out, or (taking out the last verse)
+    // depends on whether there's a note at all. So the editor takes no typing until the change is made. Not saved,
+    // nothing changes, and the thread's tab is shown, saying so.
+    const composer = this.panel.querySelector("#sheet_pane_thread .composer")
+    composer.inert = true
+    try {
+      if (await this.saveNote()) await this.sendNow(method, path, body)
+      else this.openTab()
+    } finally {
+      composer.inert = false
+      this.busy = false
+    }
+  }
+
+  async saveNote() {
+    const form = this.panel.querySelector("#sheet_pane_thread form")
+    const autosave = form && this.application.getControllerForElementAndIdentifier(form, "autosave")
+    return autosave ? autosave.flush() : true
   }
 
   async sendNow(method, path, body) {
@@ -315,6 +392,7 @@ export default class extends Controller {
       if (thread) this.threads = this.threads.some(t => t.id === thread.id) ? this.threads.map(t => t.id === thread.id ? thread : t) : [...this.threads, thread]
       else if (removed) this.threads = this.threads.filter(t => t.id !== removed.id)
       this.choosing = false
+      this.which = 0
       this.render()
     })
   }

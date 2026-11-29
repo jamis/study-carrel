@@ -1,6 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 import { Turbo } from "@hotwired/turbo-rails"
 import { csrfToken } from "lib/request"
+import { track } from "lib/saves"
 
 const FIRST_RETRY = 5000
 const MAX_RETRY = 60000
@@ -65,14 +66,26 @@ export default class extends Controller {
     event.preventDefault()
   }
 
-  async save() {
+  // Saves what hasn't been, and says (when every save under way is done) whether it all got there.
+  async flush() {
+    if (this.saved === undefined) return true // not loaded yet, so nothing written
+    await this.save()
+    return this.editorTarget.value === this.saved
+  }
+
+  save() {
     clearTimeout(this.timer)
     this.retrying = false
-    if (this.inflight) { this.queued = true; return }
+    if (this.inflight) { this.queued = true; return this.pending }
 
     const value = this.editorTarget.value
     if (value === this.saved) return
 
+    this.pending = this.#send(value)
+    return this.keyValue ? track(this.keyValue, this.pending) : this.pending
+  }
+
+  async #send(value) {
     this.inflight = true
     this.#status("Saving…")
     let failure = "Couldn't save; retrying…"
@@ -126,7 +139,7 @@ export default class extends Controller {
       }
     } finally {
       this.inflight = false
-      if (this.queued) { this.queued = false; this.save() }
+      if (this.queued) { this.queued = false; await this.save() }
     }
   }
 
