@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 import { Turbo } from "@hotwired/turbo-rails"
 import { csrfToken, fillId } from "lib/request"
-import { citeOf, shortCite, condensedCite, labelIdsOf, escapeHtml } from "lib/notes"
+import { passageText, citeOf, shortCite, condensedCite, labelIdsOf, escapeHtml } from "lib/notes"
 
 const MAX_TABS = 3
 
@@ -240,7 +240,9 @@ export default class extends Controller {
     const here = this.#here, rows = this.#rows, mine = this.#mine
     if (!here) return this.leave()
     const cite = citeOf(here)
-    const passage = here.querySelector(".rr-passage")?.textContent.trim()
+    const whole = passageText(here.querySelector(".rr-passage"))
+    // A thread's band shows its first verse (data-band), not all of them.
+    const passage = here.querySelector(".rr-passage")?.dataset.band?.trim() || whole
     const long = here.querySelector(".rr-passage")?.classList.contains("rr-long")
     const note = here.querySelector(".rr-note")?.innerHTML || ""
     const ref = `<div class="rr-ref${here.classList.contains("rr-free") ? " rr-whole" : ""}">${escapeHtml(here.querySelector(".rr-cite")?.textContent || cite)}</div>`
@@ -285,7 +287,7 @@ export default class extends Controller {
         ${passage ? `<hr class="cmp-divide">` : ""}
         <div class="rr-note cmp-line" data-entry>${note}</div>
         <div class="cmp-entry" role="dialog" aria-label="The note you're comparing with" title="Put it away (Esc)">
-          ${passage ? `<p class="rr-passage${long ? " rr-long" : ""}">${escapeHtml(passage)}</p>${ref}<hr>` : ref}
+          ${passage ? `<p class="rr-passage${long ? " rr-long" : ""}">${escapeHtml(whole)}</p>${ref}<hr>` : ref}
           <div class="rr-note">${note}</div>
         </div>
         ${mine.length ? `<div class="cmp-groups-head">In ${mine.length} group${mine.length > 1 ? "s" : ""}</div>` : ""}
@@ -432,7 +434,7 @@ export default class extends Controller {
   #lay(passage) {
     const full = document.createElement("div")
     full.className = "rr-peek"
-    full.innerHTML = `<p class="rr-passage">${escapeHtml(passage.textContent.trim())}</p>`
+    full.innerHTML = `<p class="rr-passage">${escapeHtml(passageText(passage))}</p>`
     full.style.top = `${passage.offsetTop - 9}px`
     full.style.left = `${passage.offsetLeft - 15}px`
     full.style.right = `${passage.offsetParent.clientWidth - passage.offsetLeft - passage.offsetWidth - 13}px`

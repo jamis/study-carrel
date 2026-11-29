@@ -14,6 +14,7 @@
   <% end %>
   <% if editable %>
     <span class="rr-acts">
+      <% if note.passage_thread %><%= render "rereads/thread_verbs", thread: note.passage_thread, focus: %><% end %>
       <button class="rr-add" type="button" data-action="reread#openPicker" title="Label this note (l)">+ label</button>
       <button class="rr-find" type="button" data-action="compare#enter" title="Compare the other notes with this one (g)">Compare</button>
       <button class="rr-edit" type="button" data-action="reread#edit" title="Edit this note (e)">Edit</button>

@@ -14,8 +14,13 @@ class MarkdownExport
     out << @focus.description.strip if @focus.description.present?
 
     @focus.notes_in_reading_order.each do |note|
-      out << "## #{note.unit.reference}"
-      out << quote(note.unit.body)
+      if (thread = note.passage_thread)
+        out << "## #{thread.reference}"
+        out << thread.runs.map { |run| quote(run.map(&:body).join("\n")) }.join("\n\n…\n\n")
+      else
+        out << "## #{note.unit.reference}"
+        out << quote(note.unit.body)
+      end
       out << note_markdown(note)
     end
 

@@ -38,4 +38,20 @@ class MarkdownExportTest < ActiveSupport::TestCase
     old.notes.create!(unit: verse(1), content: "<p>not mine</p>")
     refute_includes MarkdownExport.new(@focus).to_s, "not mine"
   end
+
+  test "a thread's note is headed by its verses, each run quoted as one block, a gap between" do
+    thread = PassageThread.start!(@focus, verse(3))
+    [ 4, 6 ].each { thread.add!(verse(it)) }
+    @focus.notes.create!(passage_thread: thread, content: "<p>One point.</p>")
+    @focus.notes.create!(unit: verse(3), content: "<p>Just this verse.</p>")
+
+    md = MarkdownExport.new(@focus).to_s
+    assert_includes md, "## Isaiah 40:3–4, 6\n\n> #{verse(3).body}\n> #{verse(4).body}\n\n…\n\n> #{verse(6).body}\n\nOne point."
+    assert_operator md.index("## Isaiah 40:3–4, 6"), :<, md.index("## Isaiah 40:3\n")
+  end
+
+  test "a thread with no note is left out" do
+    PassageThread.start!(@focus, verse(3))
+    assert_not_includes MarkdownExport.new(@focus).to_s, "## Isaiah"
+  end
 end

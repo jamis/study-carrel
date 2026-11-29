@@ -40,9 +40,15 @@ class Focus < ApplicationRecord
 
   # A thread's note is placed by its first verse, ahead of a note on that verse alone.
   def notes_in_reading_order
-    notes.includes(:rich_text_content, :passage_thread, unit: { section: :work })
+    notes.includes(:rich_text_content, unit: { section: :work }, passage_thread: { units: { section: :work } })
          .placed
          .order("works.position", "works.id", "sections.number", "units.number", Arel.sql("notes.unit_id IS NOT NULL"), :created_at, :id)
+  end
+
+  # Threads with no note (yet): on the notes page only to read or reopen, and no part of the run of notes. Placed by the
+  # thread's first verse, as notes are, to be set among them.
+  def bare_threads
+    passage_threads.where.missing(:note).includes(units: { section: :work }).to_a.select(&:first_unit)
   end
 
   # How many of this focus's notes carry each label, keyed by label id.

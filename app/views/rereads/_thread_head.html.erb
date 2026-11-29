@@ -1,0 +1,7 @@
+<%# A thread's reference on the notes page, with the 〰 that marks it a thread, linking into the reader at its last verse,
+    and "still open" while it is. thread %>
+<% last = thread.last_unit %>
+<%= link_to reading_path(last.section.work.slug, last.section.number, last.number), class: "rr-ref", title: "Open in the reader" do %>
+  <span class="rr-mark" aria-hidden="true">〰</span> <span class="rr-cite"><%= thread.reference %></span>
+<% end %>
+<% if thread.open? %><span class="rr-open">· still open</span><% end %>

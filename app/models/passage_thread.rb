@@ -87,12 +87,29 @@ class PassageThread < ApplicationRecord
   end
 
   def first_unit = units.first
+  def last_unit = units.last
+
+  # The verses as runs, each an array of consecutive units: where one ends and the next begins is a gap.
+  def runs = units.chunk_while { |a, b| b.number == a.number + 1 }.to_a
   def section = first_unit&.section
+
+  # What is left out between each run and the next, as verse labels: "39", or "5–9". (A thread's whole section is read
+  # for the numbers between.)
+  def gap_labels
+    pairs = runs.each_cons(2).to_a
+    return [] if pairs.empty?
+
+    by_number = section.units.index_by(&:number)
+    name = ->(number) { by_number[number]&.label || number.to_s }
+    pairs.map do |before, after|
+      low, high = before.last.number + 1, after.first.number - 1
+      low == high ? name.(low) : "#{name.(low)}–#{name.(high)}"
+    end
+  end
 
   # "37–38, 40": the verses as runs, in order.
   def verses_label
-    units.chunk_while { |a, b| b.number == a.number + 1 }
-         .map { |run| run.one? ? run.first.label : "#{run.first.label}–#{run.last.label}" }.join(", ")
+    runs.map { |run| run.one? ? run.first.label : "#{run.first.label}–#{run.last.label}" }.join(", ")
   end
 
   # "Jeremiah 32:37–38, 40"

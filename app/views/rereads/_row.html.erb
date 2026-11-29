@@ -2,10 +2,12 @@
     a whole has neither, and goes by its number ("Focus 2"). Its place in the run ("7 of 13") hangs in the margin,
     filled in by the reread controller. editor_url: where its
     editor loads from (the reader's, for the current focus's notes on passages; its own, for notes on the whole focus;
-    none for another focus's notes on passages, or any of an archived focus's). %>
+    none for another focus's notes on passages (a thread's note saves to its own focus, so it keeps its editor), or any of an archived focus's). %>
 <% unit = note.unit
+   thread = note.passage_thread
    editor_url = if focus.archived? then nil
                 elsif note.free? then focus_note_path(focus, note)
+                elsif thread then focus_thread_note_path(focus, thread)
                 elsif focus == Current.focus then unit_note_path(unit)
                 end %>
 <article class="rr-row<%= " here" if here %><%= " rr-free" if note.free? %>" id="<%= dom_id(note, :reread) %>" data-reread-target="row"
@@ -13,7 +15,9 @@
          data-editor-url="<%= editor_url %>">
   <span class="rr-num" aria-hidden="true"></span>
   <div class="rr-head">
-    <% if unit %>
+    <% if thread %>
+      <%= render "rereads/thread_head", thread: %>
+    <% elsif unit %>
       <%= link_to reading_path(unit.section.work.slug, unit.section.number, unit.number), class: "rr-ref", title: "Open in the reader" do %>
         <span class="rr-cite"><%= unit_ref(unit.section, unit) %></span>
       <% end %>
@@ -21,7 +25,9 @@
       <span class="rr-ref rr-whole"><span class="rr-cite">Focus <%= note.number %></span> · <%= l note.created_at.to_date, format: :long %></span>
     <% end %>
   </div>
-  <% if unit %>
+  <% if thread %>
+    <%= render "rereads/thread_passage", thread: %>
+  <% elsif unit %>
     <p class="rr-passage<%= " rr-long" if unit.body.length > 200 || unit.body.count("\n") >= 6 %>"><%= unit.body %></p>
   <% end %>
   <div class="rr-text"><div class="rr-note" id="<%= dom_id(unit || note, :reread_text) %>"><%= note.content %></div></div>

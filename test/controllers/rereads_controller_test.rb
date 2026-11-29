@@ -136,6 +136,93 @@ class RereadsControllerTest < ActionDispatch::IntegrationTest
     assert_match %(target="#{ActionView::RecordIdentifier.dom_id(verse(25), :reread_text)}"), response.body
     assert_match "Changed", response.body
   end
+
+  # --- threads
+
+  def thread_of(*numbers, note: nil, close: false)
+    thread = PassageThread.start!(@focus, verse(numbers.first))
+    numbers.drop(1).each { thread.add!(verse(it)) }
+    @focus.notes.create!(passage_thread: thread, content: note) if note
+    thread.close! if close
+    thread
+  end
+
+  test "a thread's note is in the run by its first verse, ahead of a note on that verse alone, and numbered with the rest" do
+    thread = thread_of(3, 4, 6, note: "One point")
+    get focus_notes_path(@focus)
+    assert_response :success
+    assert_select ".rr-row[data-note-id] .rr-cite" do |refs|
+      assert_equal [ "Isaiah 40:3–4, 6", "Isaiah 40:3", "Isaiah 40:25" ], refs.map { it.text.strip }
+    end
+    assert_select ".rr-row[data-note-id='#{thread.note.id}']" do
+      assert_select ".rr-ref[href=?]", reading_path("isaiah-kjv", 40, 6)
+      assert_select ".rr-passage .rr-verse[data-n]", 3
+      assert_select ".rr-passage .rr-gap[data-gap=?]", "⋯ 5 left out"
+      assert_select ".rr-note", /One point/
+      assert_select "a", text: "Read it"
+    end
+    assert_select ".rr-filter", /3 notes/
+    assert_select "#reread_free .rr-row", 0
+  end
+
+  test "a thread's note takes its place in the filters like any other" do
+    thread = thread_of(3, 4, note: "One point")
+    waiting = thread.note.label!("waiting")
+    get focus_notes_path(@focus, label: waiting.id)
+    assert_select ".rr-row[data-note-id]", 1
+    assert_select ".rr-row[data-note-id] .rr-cite", "Isaiah 40:3–4"
+    get focus_notes_path(@focus, label: "none")
+    assert_select ".rr-row[data-note-id]", 2
+  end
+
+  test "an open thread says so, and a closed one offers to be reopened" do
+    open = thread_of(3, 4, note: "Open one")
+    get focus_notes_path(@focus)
+    assert_select ".rr-row[data-note-id='#{open.note.id}'] .rr-open", /still open/
+    assert_select ".rr-row[data-note-id='#{open.note.id}'] button", text: "Reopen", count: 0
+
+    closed = thread_of(10, 11, note: "Closed one", close: true)
+    get focus_notes_path(@focus)
+    assert_select ".rr-row[data-note-id='#{closed.note.id}'] .rr-open", 0
+    assert_select ".rr-row[data-note-id='#{closed.note.id}'] form[action=?] button", reopen_focus_thread_path(@focus, closed, back: "notes"), text: "Reopen"
+  end
+
+  test "a thread with no note reads No note yet, with only Read it and Reopen, and is no part of the run" do
+    bare = thread_of(10, 11, close: true)
+    get focus_notes_path(@focus)
+    assert_select ".rr-row[data-note-id]", 2
+    assert_select ".rr-filter", /2 notes/
+    assert_select "#thread_#{bare.id}.rr-bare" do
+      assert_select ".rr-cite", "Isaiah 40:10–11"
+      assert_select ".rr-note", /No note yet/
+      assert_select "a", text: "Read it"
+      assert_select "form[action=?] button", reopen_focus_thread_path(@focus, bare, back: "notes"), text: "Reopen"
+      assert_select ".rr-add, .rr-find, .rr-edit", 0
+    end
+    # between the notes on 40:3 and 40:25, where its first verse comes
+    ids = css_select(".rr-run > article").map { it["id"] }
+    assert_equal [ "thread_#{bare.id}" ], ids.grep(/thread_/)
+    assert_operator ids.index("thread_#{bare.id}"), :>, ids.index("reread_note_#{@early.id}")
+    assert_operator ids.index("thread_#{bare.id}"), :<, ids.index("reread_note_#{@late.id}")
+
+    waiting = @late.label!("waiting")
+    get focus_notes_path(@focus, label: waiting.id)
+    assert_select ".rr-bare", 0
+  end
+
+  test "an archived focus's thread offers no Reopen" do
+    thread = thread_of(10, close: true)
+    @focus.archive!
+    get focus_notes_path(@focus)
+    assert_select "#thread_#{thread.id} a", text: "Read it"
+    assert_select "#thread_#{thread.id} button", 0
+  end
+
+  test "the delete page counts a thread's note among the notes on passages" do
+    thread_of(3, 4, note: "One point")
+    get delete_focus_path(@focus)
+    assert_select "li", /3 notes on passages/
+  end
 end
 
 class NoteLabelsControllerTest < ActionDispatch::IntegrationTest
@@ -279,4 +366,5 @@ class RereadWaysInTest < ActionDispatch::IntegrationTest
     assert_select "a[href=?]", focus_reread_path(@focus), 0
     assert_select ".card-notes a[href=?]", focus_notes_path(@focus)
   end
+
 end

@@ -25,15 +25,24 @@ module LabelsHelper
   # The same, marked so that naming the label redraws it wherever the page says it.
   def label_phrase_tag(label) = tag.span(label_phrase(label), class: dom_id(label, :phrase))
 
-  # Where a note stands: its passage's reference, or for a note on the focus as a whole, its number ("focus 2").
-  def note_ref(note) = note.unit ? unit_ref(note.unit.section, note.unit) : "focus #{note.number}"
+  # Where a note stands: its passage's reference, its thread's ("Isaiah 40:3–4, 6"), or for a note on the focus as a
+  # whole, its number ("focus 2").
+  def note_ref(note)
+    if note.unit then unit_ref(note.unit.section, note.unit)
+    elsif note.passage_thread then note.passage_thread.reference
+    else "focus #{note.number}"
+    end
+  end
+
+  # A reference's book (everything before its numbers) and the rest: "Isaiah 40:3–4, 6" is "Isaiah" and "40:3–4, 6".
+  REF_SPLIT = /\A(?:(.*?) )?(\S*\d\S*(?: \S*\d\S*)*)\z/
 
   # The same, as short as it can be beside another note: "Isaiah 40:6" beside Isaiah 40:7 is just "40:6".
   def short_note_ref(note, from:)
     ref = note_ref(note)
-    return ref unless note.unit && from&.unit
-    book, rest = ref.rpartition(" ").values_at(0, 2)
-    book.present? && book == note_ref(from).rpartition(" ").first ? rest : ref
+    return ref if note.free? || from.nil? || from.free?
+    book, rest = ref.match(REF_SPLIT)&.captures
+    book.present? && book == note_ref(from).match(REF_SPLIT)&.captures&.first ? rest : ref
   end
 
   def face_snippet(note, words = FACE_WORDS) = note.content.to_plain_text.squish.truncate_words(words, omission: "…")

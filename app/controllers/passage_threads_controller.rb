@@ -18,6 +18,10 @@ class PassageThreadsController < ApplicationController
   # Opens it again, closing the open one, and puts the verse you're on in it if one is given.
   def reopen
     @thread.reopen!(add: @unit)
-    render_thread @thread
+    # From the notes page it's a plain form: on to the reader, at the thread's last verse.
+    return render_thread(@thread) unless params[:back] == "notes"
+
+    unit = @thread.last_unit
+    redirect_to reading_path(unit.section.work.slug, unit.section.number, unit.number)
   end
 end

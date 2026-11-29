@@ -78,14 +78,18 @@
       <p class="page-empty" data-reread-target="empty" <%= "hidden" if @notes.any? %>>No notes here are <%= label_phrase_tag(@label) %> any more.</p>
     <% elsif @unlabelled %>
       <p class="page-empty" data-reread-target="empty" <%= "hidden" if @notes.any? %>>Every note here has a label now.</p>
-    <% elsif @notes.empty? %>
+    <% elsif @run.empty? %>
       <p class="page-empty"><%= archived ? "No notes." : "No notes yet. Open a verse and write what it says to your question." %></p>
     <% end %>
 
     <div class="rr-run">
-      <% passage_notes, free_notes = @notes.partition(&:unit_id) %>
+      <% passage_notes, free_notes = @run.partition { it.is_a?(PassageThread) || !it.free? } %>
       <% passage_notes.each do |note| %>
-        <%= render "rereads/row", note:, focus: @focus, here: note == @here %>
+        <% if note.is_a?(PassageThread) %>
+          <%= render "rereads/bare_thread", thread: note, focus: @focus %>
+        <% else %>
+          <%= render "rereads/row", note:, focus: @focus, here: note == @here %>
+        <% end %>
       <% end %>
       <%# Notes on the focus as a whole: what you see across the passages, written here or made of a line in the
           scratchpad. They follow on in the run, unheaded. New ones join the end. %>

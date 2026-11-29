@@ -81,7 +81,7 @@ class FociController < ApplicationController
   # Deleting asks first on a page of its own: which focus it is, and what goes with it. An archived focus can be
   # deleted too; being read-only stops writing under it, not throwing it away.
   def delete
-    @passage_notes = @focus.notes.where.not(unit_id: nil).count
+    @passage_notes = @focus.notes.count - @focus.notes.free.count
     @whole_notes = @focus.notes.free.count
     @works = foci.where(id: @focus.id).works_read.fetch(@focus.id, [])
     @current = @focus == foci.current_one

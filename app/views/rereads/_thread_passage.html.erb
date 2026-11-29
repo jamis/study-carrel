@@ -1,0 +1,6 @@
+<%# A thread's verses in full, their numbers in the margin (CSS, so the text stays plain), a line where verses are left
+    out. data-band is what Compare's band shows (the first verse), data-whole the text the scripts quote. No white space
+    between the spans: the passage is pre-line. thread %>
+<% gaps = thread.gap_labels %>
+<% first = thread.first_unit %>
+<p class="rr-passage rr-thread-passage<%= " rr-long" if thread.units.sum { it.body.length } > 200 %>" data-band="<%= first.body %>" data-whole="<%= thread.units.map(&:body).join("\n") %>"><% thread.runs.each_with_index do |run, i| %><% run.each do |unit| %><span class="rr-verse" data-n="<%= unit.label %>"><%= unit.body %></span><% end %><% if gaps[i] %><span class="rr-gap" data-gap="⋯ <%= gaps[i] %> left out"></span><% end %><% end %></p>

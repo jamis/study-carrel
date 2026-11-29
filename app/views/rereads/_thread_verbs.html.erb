@@ -1,0 +1,7 @@
+<%# A thread's verbs on the notes page: Read it (the reader, at its last verse) and, once closed, Reopen (which opens it
+    again, closing the focus's open one, and goes there). Reopening is the current focus's to do, as the reader is. thread, focus %>
+<% last = thread.last_unit %>
+<%= link_to "Read it", reading_path(last.section.work.slug, last.section.number, last.number), class: "rr-read", title: "Open it in the reader" %>
+<% if thread.closed? && focus == Current.focus && !focus.archived? %>
+  <%= button_to "Reopen", reopen_focus_thread_path(focus, thread, back: "notes"), method: :patch, class: "rr-reopen", form_class: "inline-form", title: "Open it again, closing any open thread", data: { turbo: false } %>
+<% end %>

@@ -15,6 +15,7 @@ class NotesController < ApplicationController
     elsif @unlabelled then @all.select { it.label_ids.empty? }
     else @all
     end
+    @run = @label || @unlabelled ? @notes : run_with_bare_threads(@notes)
     @here = @notes.find { it.id == params[:at].to_i } || @notes.first
     @detached = @focus.detached_notes.includes(:rich_text_content) unless @label || @unlabelled
   end
@@ -58,6 +59,22 @@ class NotesController < ApplicationController
   end
 
   private
+
+  # The notes, with the threads that have none set among them where their first verses come (a note on the same verse
+  # first). The free notes, which have no place, stay at the end. Returns notes and threads.
+  def run_with_bare_threads(notes)
+    bare = @focus.bare_threads
+    return notes if bare.empty?
+
+    key = ->(unit) { [ unit.section.work.position, unit.section.work_id, unit.section.number, unit.number ] }
+    passage, free = notes.partition { it.unit || it.passage_thread }
+    placed = passage.map { [ key.(it.unit || it.passage_thread.first_unit), it ] }
+    bare.each do |thread|
+      at = placed.index { |where, _| (where <=> key.(thread.first_unit)) >= 0 } || placed.size
+      placed.insert(at, [ key.(thread.first_unit), thread ])
+    end
+    placed.map(&:last) + free
+  end
 
   # Only the reader's own focuses: anyone else's is a 404.
   def set_focus = @focus = Current.user.foci.find(params[:focus_id])

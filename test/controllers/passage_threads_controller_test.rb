@@ -152,6 +152,14 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
     assert_equal closed_at, thread.reload.closed_at
   end
 
+  test "reopening from the notes page (a form, not the reader's script) goes to the reader at the thread's last verse" do
+    old = started(3, 4, 6)
+    old.close!
+    patch reopen_focus_thread_path(@focus, old, back: "notes")
+    assert_redirected_to reading_path("isaiah-kjv", 40, 6)
+    assert old.reload.open?
+  end
+
   test "reopening closes the open one" do
     old = started(3)
     old.close!
