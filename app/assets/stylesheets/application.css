@@ -368,7 +368,7 @@
      half-leading and ascent (about 1.1em). */
   .over {
     display: flex; flex-direction: column; justify-content: flex-end;
-    min-height: calc(var(--baseline) - 46px - 1.1 * var(--type)); padding-top: 22px;
+    min-height: calc(var(--baseline) - 46px - 1.1 * var(--type) - var(--above, 0px)); padding-top: 22px;
   }
 
   /* ---------- lectio: one passage, large ---------- */
@@ -391,6 +391,70 @@
   }
   .step { border: 0; border-radius: 8px; background: none; padding: 6px 10px; font-size: 16px; line-height: 1.2; color: var(--ink-faint); }
   .step[hidden] { display: block; visibility: hidden; } /* a missing arrow keeps its room, so nothing slides sideways */
+
+  /* ---------- threads: verses that make one point (see thread_controller) ---------- */
+  .tw { width: 15px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+  .thread-mark { display: contents; }
+  .in-thread { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--accent); opacity: .8; white-space: nowrap; }
+  .in-thread.was { color: var(--ink-faint); opacity: 1; }
+  .head-btn { border: 0; background: none; padding: 2px 7px; border-radius: 6px; font: 12px var(--sans); color: var(--accent); cursor: pointer; }
+  .head-btn:hover { background: var(--accent-soft); }
+
+  /* The open thread, previewed in the room over the focus while you're on a verse outside it. */
+  .tpreview { view-transition-name: thread-preview; padding-bottom: 14px; font-family: var(--sans); }
+  .tp-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+  .tp-head span { letter-spacing: 0; text-transform: none; color: var(--ink-faint); }
+  .tp-line { display: flex; gap: 8px; width: 100%; padding: 3px 8px; margin-left: -8px; border: 0; border-radius: 6px; background: none; text-align: left; cursor: pointer;
+    font: 16px/1.45 var(--serif); color: var(--ink-soft); }
+  .tp-line:hover { background: var(--accent-soft); color: var(--ink); }
+  .tp-line b { flex: none; min-width: 20px; font: 600 11px/1.45rem var(--sans); color: var(--accent); }
+  .tp-line span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tp-gap, .tp-more { padding: 1px 0 1px 20px; font-size: 11.5px; color: var(--ink-faint); }
+
+  /* The thread read together in the passage's place; the verse you're on is set apart, full size with room around it,
+     the others smaller and dimmed, their numbers hung in the margin. */
+  .agg { view-transition-name: thread; }
+  .now.together .pilcrow { display: none; }
+  .agg .tv2 { position: relative; font-size: .74em; line-height: 1.55; font-weight: 400; color: var(--ink-soft); transition: color .2s; }
+  .agg .tv2 + .tv2 { margin-top: .5em; }
+  .agg .tv2 .vn { position: absolute; right: 100%; top: .45em; margin-right: .55em; font: 600 .6em var(--sans); color: var(--accent); opacity: .7; }
+  .agg .tv2.cur { font-size: 1em; margin: .7em 0; font-weight: 500; color: var(--ink); view-transition-name: current; }
+  .agg .tv2.cur .vn { font-size: .45em; }
+  .agg .tv2:first-child.cur { margin-top: 0; }
+  .agg .tv2:not(.cur) { cursor: pointer; }
+  .agg .tv2:not(.cur):hover { color: var(--ink); }
+  .agg .gap2 { display: flex; align-items: center; gap: 10px; margin: .6em 0; font: 12px var(--sans); color: var(--ink-faint); }
+  .agg .gap2::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+  html.thread-moving::view-transition-group(*) { animation-duration: .35s; }
+
+  /* The pill, at the end of the steps. */
+  .thread-slot { display: contents; }
+  .thread-start { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+  .thread-pill { display: inline-flex; align-items: stretch; margin-left: 8px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--rule)); border-radius: 999px; font-size: 13px; overflow: hidden; }
+  .thread-pill > * { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 5px 11px; color: var(--accent); white-space: nowrap; font: inherit; font-variant-numeric: tabular-nums; }
+  .thread-pill button { cursor: pointer; }
+  .thread-pill .thread-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .thread-pill button:hover { background: var(--accent-soft); }
+  .thread-pill .thread-tog { border-left: 1px solid color-mix(in srgb, var(--accent) 30%, var(--rule)); color: var(--ink-soft); }
+  .thread-pill .thread-tog.in { color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
+  .thread-pill .thread-shut, .thread-pill .thread-reopen { border-left: 1px solid color-mix(in srgb, var(--accent) 30%, var(--rule)); color: var(--ink-faint); font-size: 12px; }
+  .thread-pill.closed { border-style: dashed; border-color: var(--rule); }
+  .thread-pill.closed .thread-label { color: var(--ink-soft); }
+  .thread-pill.closed .thread-reopen { color: var(--ink-soft); font-size: 13px; }
+
+  /* A verse no thread holds, with closed threads in this chapter: add it to one, or start anew. */
+  .thread-offer {
+    position: absolute; bottom: calc(100% + 4px); left: calc(34px + var(--indent)); z-index: 12; width: min(360px, calc(100vw - 32px)); padding: 12px 14px;
+    background: var(--bg); border: 1px solid var(--rule); border-radius: 12px; box-shadow: var(--shadow); font: 13px/1.45 var(--sans); color: var(--ink-soft);
+  }
+  .thread-offer p { margin: 0 0 8px; }
+  .thread-offer .pick { display: block; width: 100%; margin-top: 6px; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 9px; background: none; text-align: left; font: 13px var(--sans); color: var(--ink-soft); cursor: pointer; }
+  .thread-offer .pick:hover { border-color: var(--accent); color: var(--accent); }
+  .thread-offer .pick i { display: block; font: italic 13px var(--serif); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thread-offer footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+  .thread-offer .btn { border: 0; border-radius: 7px; padding: 5px 12px; background: var(--accent); color: var(--bg); font: 12.5px var(--sans); cursor: pointer; }
+  .thread-offer .quiet { border: 0; background: none; padding: 3px 8px; border-radius: 6px; font: 12.5px var(--sans); color: var(--ink-faint); cursor: pointer; }
+  .thread-offer .quiet:hover { color: var(--accent); background: var(--accent-soft); }
 
   /* The margins step too: a strip either side of the passage, the height of the window. The right one stands just past
      the measure (or the reading column, when that's narrower). */
@@ -629,6 +693,12 @@
     .steps { left: 0; right: 0; bottom: calc(52px + env(safe-area-inset-bottom)); padding: 2px 16px 0 6px; background: var(--bg); }
     .steps .step { min-width: 44px; min-height: 44px; }
     .side { display: none; }
+    /* The pill sits at the right of the steps row, on the sheet's handle, so it's always in view. */
+    .thread-pill, .thread-start { margin-left: auto; min-width: 0; }
+    .thread-pill > * { min-height: 36px; }
+    .thread-offer { left: 8px; }
+    /* No margin to hang verse numbers in on a phone: they run inline. */
+    .agg .tv2 .vn { position: static; margin-right: .3em; vertical-align: .6em; }
     /* On a short window (a phone on its side) the focus can come up level with the ⋯: it keeps clear of it, its rule still
        running the column's width. */
     .over { padding-top: 18px; }

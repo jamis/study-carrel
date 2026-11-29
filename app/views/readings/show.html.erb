@@ -1,13 +1,14 @@
 <% content_for :title, "#{@section.name} · Study Carrel" %>
 <% note_text = @notes_by_unit[@current.id]&.content&.to_plain_text.to_s.squish.truncate(200) %>
-<script type="application/json" data-threads><%= raw json_escape({ threads: @threads.map(&:reader_state), open: @open_thread&.reader_state }.to_json) %></script>
-<main class="reader" data-controller="lectio"
+<script type="application/json" data-threads><%= raw json_escape({ threads: @threads.map { thread_json(it) }, open: thread_json(@open_thread) }.to_json) %></script>
+<main class="reader" data-controller="lectio thread"
+      data-thread-url-value="<%= focus_threads_path(@focus) %>"
       data-lectio-current-value="<%= @current.number %>"
       data-lectio-position-url-value="<%= position_path %>"
       data-lectio-note-url-template-value="<%= unit_note_path("{id}") %>"
       data-lectio-others-url-template-value="<%= unit_foci_path("{id}") %>"
       data-lectio-focus-id-value="<%= @focus.id %>"
-      data-action="note:saved@window->lectio#noteSaved keep:changed@window->lectio#keepChanged back-slip:marks->lectio#searchMarks"
+      data-action="note:saved@window->lectio#noteSaved keep:changed@window->lectio#keepChanged back-slip:marks->lectio#searchMarks lectio:changed@window->thread#moved keydown@document->thread#key turbo:before-cache@document->thread#reset click@window->thread#away"
       data-lectio-base-value="<%= reading_path(@section.work.slug, @section.number) %>"
       data-lectio-ref-template-value="<%= @section.reference_template %>"
       data-lectio-ref-unit-template-value="<%= @section.reference_unit_template %>"
@@ -32,6 +33,8 @@
   <div class="reader-col">
     <%# The way back to a search and the focus hang over the passage, which keeps its place under them. %>
     <div class="over">
+      <%# The open thread, while you're on a verse outside it: one cut-off line a verse (see thread_controller). %>
+      <section class="tpreview" aria-label="The open thread" data-thread-target="preview" hidden></section>
       <%# Up after opening a search result, until you leave the reader (see lib/last_search). Under the way back, the
           results either side of where you are, to step to with [ and ]. %>
       <div class="back-slip" data-controller="back-slip" hidden
@@ -48,7 +51,7 @@
       <%= render "foci/band", focus: @focus, unit: @current, others: @other_foci %>
     </div>
     <article class="lectio" data-action="touchstart@document->lectio#touchStart touchend@document->lectio#touchEnd keydown@document->lectio#key">
-      <div class="now" aria-live="polite" data-lectio-target="now"><div class="now-head"><%= render "keeps/ribbon", unit: @current, kept: @kept %><span class="ref" title="<%= unit_ref(@section, @current) %>" data-lectio-target="ref"><%= unit_ref_parts(@section, @current) %></span></div><span class="pilcrow" aria-hidden="true" data-lectio-target="pilcrow" <%= "hidden" unless @current.sentence == 1 %>>¶</span><span data-lectio-target="body" data-action="click->lectio#pickClause"><%= @current.body %></span></div>
+      <div class="now" aria-live="polite" data-lectio-target="now"><div class="now-head"><%= render "keeps/ribbon", unit: @current, kept: @kept %><span class="ref" title="<%= unit_ref(@section, @current) %>" data-lectio-target="ref"><%= unit_ref_parts(@section, @current) %></span><span class="thread-mark" data-thread-target="mark"></span></div><span class="pilcrow" aria-hidden="true" data-lectio-target="pilcrow" <%= "hidden" unless @current.sentence == 1 %>>¶</span><span data-lectio-target="body" data-action="click->lectio#pickClause"><%= @current.body %></span><div class="agg" data-thread-target="agg" hidden></div></div>
 
       <%# ‹ 25 of 31 ›: the number opens a grid of every verse (a dot = has a note, a ribbon = kept). Past either end, the arrows carry on into the next chapter.
           Prose is read a sentence at a time: its grid has a row per paragraph, and ¶ shows the whole paragraph. %>
@@ -98,6 +101,8 @@
             <p>A lone word joins the next clause. Your note and keep stay with the whole <%= unit_noun(@section).downcase %>.</p>
           </div>
         </div>
+        <%# A thread: the pill (or the Thread button) and, over it, the offer of closed threads to reopen; filled in by thread_controller. %>
+        <span class="thread-slot" data-thread-target="slot"></span>
       </nav>
     </article>
 

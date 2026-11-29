@@ -1,4 +1,16 @@
 module ReadingsHelper
+  # The reader's script's copy of a thread: its state, with each verse's address (an open thread from another chapter
+  # shows its verses over the focus, each a way to its own page).
+  def thread_json(thread)
+    return unless thread
+
+    state = thread.reader_state
+    state[:verses] = state[:verses].zip(thread.units).map do |verse, unit|
+      verse.merge(path: reading_path(unit.section.work.slug, unit.section.number, unit.number))
+    end
+    state
+  end
+
   # Breadcrumb trail for the top bar: [[label, path, tooltip], ...], Library first, the current page last.
   # Collections nest, so a collection's trail runs through its ancestors; a work adds itself (the edition and
   # author ride along as its tooltip). A user's own text or collection sits in Your Texts (own_text:, which defaults to

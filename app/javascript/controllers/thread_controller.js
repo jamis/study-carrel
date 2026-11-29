@@ -1,0 +1,330 @@
+import { Controller } from "@hotwired/stimulus"
+import { Turbo } from "@hotwired/turbo-rails"
+import { csrfToken } from "lib/request"
+
+// A thread gathers verses that make one point, with a note on them together (see docs/plans/threads.md). This puts it
+// in the reader, beside lectio: the pill in the steps row (start one, add or take out the verse you're on, close,
+// reopen), the thread previewed over the focus while you're on a verse outside it, and, on one of its verses, the
+// thread read together in the passage's place with the verse you're on set apart. The server's answers are the truth:
+// each change is sent, and the thread it answers with is what's drawn. The page starts from the JSON embedded in it
+// (this chapter's threads, and the open one from wherever it is), which this keeps current as it goes.
+//
+// Lectio still draws the verse you're on (clauses, search marks and all): its body is moved into that verse's place in
+// the thread and back, so clause mode applies to that verse alone.
+const TW = `<svg class="tw" viewBox="0 0 15 12" aria-hidden="true"><path d="M1 9c2.5 0 2.5-6 5-6s2.5 6 5 6c1.6 0 2.4-2.2 3-4"/><circle cx="14" cy="3" r=".9" fill="currentColor" stroke="none"/></svg>`
+const SHOWN_IN_PREVIEW = 4
+
+const text = (value) => {
+  const span = document.createElement("span")
+  span.textContent = value
+  return span.innerHTML.replaceAll('"', "&quot;")
+}
+
+export default class extends Controller {
+  static targets = ["preview", "mark", "agg", "slot"]
+  static values = { url: String }
+
+  connect() {
+    const data = JSON.parse(document.querySelector("script[data-threads]")?.textContent || "{}")
+    // What the page knows of this focus's threads: this chapter's, and the open one even from another chapter.
+    this.threads = [...(data.threads || [])]
+    if (data.open && !this.threads.some(t => t.id === data.open.id)) this.threads.push(data.open)
+
+    this.verses = new Map()
+    this.unitIds = new Map()
+    this.element.querySelectorAll("[data-lectio-target=unit]").forEach(u => {
+      const number = Number(u.dataset.number)
+      this.verses.set(Number(u.dataset.unitId), { number, label: u.dataset.label, body: u.textContent.trim() })
+      this.unitIds.set(number, Number(u.dataset.unitId))
+    })
+    this.current = Number(this.element.dataset.lectioCurrentValue)
+    this.now = this.element.querySelector(".now")
+    this.body = this.element.querySelector("[data-lectio-target=body]")
+    this.choosing = false
+    this.busy = false
+    // The verses above the one you're on change height with the window; the focus follows.
+    this.observer = new ResizeObserver(() => this.place())
+    this.observer.observe(this.aggTarget)
+    this.render()
+  }
+
+  disconnect() {
+    this.observer?.disconnect()
+    this.reset()
+  }
+
+  // ---------- what's what ----------
+
+  get uid() { return this.unitIds.get(this.current) }
+  get open() { return this.threads.find(t => t.open) }
+  // In this chapter (the reader has all its verses on the page).
+  local(thread) { return thread.verses.length > 0 && this.verses.has(thread.verses[0].id) }
+  holds(thread, uid) { return thread.verses.some(v => v.id === uid) }
+  get closed() {
+    return this.threads.filter(t => !t.open && this.local(t)).sort((a, b) => (Date.parse(b.closed_at) || 0) - (Date.parse(a.closed_at) || 0))
+  }
+
+  // The thread to read together here: the open one if it holds the verse, else a closed one that does.
+  get shown() {
+    const open = this.open
+    if (open && this.holds(open, this.uid)) return open
+    return this.closed.find(t => this.holds(t, this.uid))
+  }
+
+  // ---------- drawing ----------
+
+  render() {
+    const open = this.open, shown = this.shown
+    this.renderMark(open, shown)
+    this.renderPreview(open)
+    this.renderTogether(shown)
+    this.renderSlot(open, shown)
+  }
+
+  // By the reference: that the verse is in the open thread, or in a closed one (offering to reopen it while another is open).
+  renderMark(open, shown) {
+    if (!shown) return this.markTarget.replaceChildren()
+    const here = shown === open
+    const together = shown.verses.length > 1
+    const words = here ? (together ? `in the thread · ${shown.verses_label}` : "the thread starts here") : `a thread · ${shown.verses_label}`
+    this.markTarget.innerHTML = `<span class="in-thread${here ? "" : " was"}">${TW} ${text(words)}</span>` +
+      (!here && open ? `<button type="button" class="head-btn" data-action="thread#reopen" data-id="${shown.id}" title="Reopening it closes ${text(open.verses_label)}">Reopen</button>` : "")
+  }
+
+  // Over the focus, while the open thread doesn't hold the verse you're on: a line a verse, four at most.
+  renderPreview(open) {
+    const preview = this.previewTarget
+    if (!open || this.holds(open, this.uid)) { preview.hidden = true; return preview.replaceChildren() }
+
+    const vs = open.verses
+    const shown = vs.length > SHOWN_IN_PREVIEW ? [vs[0], vs[1], null, vs[vs.length - 1]] : vs
+    const where = this.local(open) ? `${text(open.verses_label)} <span>· not on this verse</span>` : `${text(open.reference)} <span>· in another chapter</span>`
+    let html = `<div class="tp-head">${TW} Thread · ${where}</div>`
+    shown.forEach((v, i) => {
+      if (!v) return void (html += `<div class="tp-more">⋯ ${vs.length - 3} more</div>`)
+      const before = shown[i - 1]
+      if (before && v.number !== before.number + 1) html += `<div class="tp-gap">⋯</div>`
+      const body = this.verses.get(v.id)?.body ?? v.text
+      const target = this.local(open) ? `data-number="${v.number}" data-action="thread#goto"` : `data-href="${text(v.path || "")}" data-action="thread#visit"`
+      html += `<button type="button" class="tp-line" ${target}><b>${text(v.label)}</b><span>${text(body)}</span></button>`
+    })
+    preview.innerHTML = html
+    preview.hidden = false
+  }
+
+  // On a verse of a thread of two or more, the thread in the passage's place: the verse you're on is lectio's own body
+  // (set apart), the others plain text, each a way to itself; what's left out between runs is marked.
+  renderTogether(shown) {
+    const agg = this.aggTarget
+    const together = shown && shown.verses.length > 1 && this.local(shown)
+    this.now.classList.toggle("together", Boolean(together))
+    this.element.querySelector(".reader-col")?.style.removeProperty("--above")
+    if (!together) {
+      if (this.body.parentNode !== this.now) this.now.insertBefore(this.body, agg)
+      agg.hidden = true
+      return agg.replaceChildren()
+    }
+
+    const nodes = []
+    shown.verses.forEach((v, i) => {
+      const before = shown.verses[i - 1]
+      if (before && v.number !== before.number + 1) nodes.push(this.gap(before.number + 1, v.number - 1))
+      const row = document.createElement("div")
+      row.className = "tv2"
+      const number = document.createElement("span")
+      number.className = "vn"
+      number.textContent = v.label
+      row.append(number)
+      if (v.id === this.uid) {
+        row.classList.add("cur")
+        row.append(this.body)
+      } else {
+        row.dataset.number = v.number
+        row.dataset.action = "click->thread#goto"
+        row.append(this.verses.get(v.id)?.body ?? v.text)
+      }
+      nodes.push(row)
+    })
+    agg.replaceChildren(...nodes)
+    agg.hidden = false
+
+    this.place()
+  }
+
+  // The focus makes room for the verses above the one you're on, so it keeps its line.
+  place() {
+    const agg = this.aggTarget, cur = agg.querySelector(".cur"), col = this.element.querySelector(".reader-col")
+    if (!col) return
+    if (agg.hidden || !cur) return col.style.removeProperty("--above")
+    col.style.setProperty("--above", `${Math.round(cur.getBoundingClientRect().top - agg.getBoundingClientRect().top)}px`)
+  }
+
+  gap(from, to) {
+    const label = (n) => this.verses.get(this.unitIds.get(n))?.label ?? n
+    const div = document.createElement("div")
+    div.className = "gap2"
+    div.textContent = `⋯ ${from === to ? label(from) : `${label(from)}–${label(to)}`} left out`
+    return div
+  }
+
+  // At the end of the steps: no thread, the Thread button; an open one, its pill (with the verse you're on to add or
+  // take out when the thread is in this chapter); a closed one's verse, a dashed pill to reopen it.
+  renderSlot(open, shown) {
+    const label = this.verses.get(this.uid)?.label
+    let html = ""
+    if (open) {
+      const here = this.holds(open, this.uid)
+      html = `<span class="thread-pill"><span class="thread-label">${TW} ${text(open.verses_label)}</span>` +
+        (this.local(open) ? `<button type="button" class="thread-tog${here ? " in" : ""}" data-action="thread#toggle" title="${here ? `Take ${text(label)} out of the thread` : `Add ${text(label)} to the thread`} (t)">${here ? "✓" : "+"} ${text(label)}</button>` : "") +
+        `<button type="button" class="thread-shut" data-action="thread#close" title="Close the thread: it's all there (c)">Close</button></span>`
+    } else if (shown) {
+      html = `<span class="thread-pill closed"><span class="thread-label">${TW} ${text(shown.verses_label)}</span>` +
+        `<button type="button" class="thread-reopen" data-action="thread#reopen" data-id="${shown.id}" title="Reopen it to add or take out verses (t)">Reopen</button></span>`
+    } else {
+      html = `<button type="button" class="step thread-start" data-action="thread#toggle" title="Start a thread with ${text(label)}, or add it to one you've closed (t)">${TW} Thread</button>`
+    }
+    if (this.choosing && !open && !shown) html += this.offer(label)
+    this.slotTarget.innerHTML = html
+  }
+
+  // A verse no thread holds, with threads closed in this chapter: add it to one of them (it reopens) or start a new one.
+  offer(label) {
+    const picks = this.closed.slice(0, 3).map(t => {
+      const first = t.note || this.verses.get(t.verses[0].id)?.body || ""
+      return `<button type="button" class="pick" data-action="thread#reopen" data-id="${t.id}" data-add="true">${TW} Reopen ${text(t.verses_label)} and add ${text(label)}<i>${text(first.length > 60 ? `${first.slice(0, 60).replace(/\s+\S*$/, "")}…` : first)}</i></button>`
+    }).join("")
+    return `<div class="thread-offer"><p>Add ${text(label)} to a thread you've closed? It reopens.</p>${picks}` +
+      `<footer><button type="button" class="quiet" data-action="thread#cancel">Cancel</button><button type="button" class="btn" data-action="thread#start">New thread with ${text(label)}</button></footer></div>`
+  }
+
+  // Back to what the server rendered, for Turbo's cache and on the way out.
+  reset() {
+    if (!this.now) return
+    if (this.body.parentNode !== this.now) this.now.insertBefore(this.body, this.aggTarget)
+    this.now.classList.remove("together")
+    this.aggTarget.hidden = true
+    this.aggTarget.replaceChildren()
+    this.previewTarget.hidden = true
+    this.previewTarget.replaceChildren()
+    this.markTarget.replaceChildren()
+    this.slotTarget.replaceChildren()
+    this.element.querySelector(".reader-col")?.style.removeProperty("--above")
+    this.persist()
+  }
+
+  // The page's copy of the threads follows the changes, so Turbo's cached snapshot (the way back) isn't stale.
+  persist() {
+    const script = document.querySelector("script[data-threads]")
+    if (script) script.textContent = JSON.stringify({ threads: this.threads.filter(t => this.local(t)), open: this.open ?? null })
+  }
+
+  // ---------- going to a verse ----------
+
+  moved({ detail: { number } }) {
+    this.current = number
+    this.choosing = false
+    this.render()
+  }
+
+  goto(event) {
+    if (String(window.getSelection())) return // the end of selecting some text, not a choice
+    const number = Number(event.currentTarget.dataset.number)
+    this.moving(() => this.application.getControllerForElementAndIdentifier(this.element, "lectio").select(number))
+  }
+
+  visit(event) {
+    const href = event.currentTarget.dataset.href
+    if (href) Turbo.visit(href)
+  }
+
+  // ---------- changing a thread ----------
+
+  // t: add the verse you're on to the open thread, or take it out; with none open, start one, reopen the closed one
+  // that holds it, or offer the closed ones.
+  async toggle() {
+    const open = this.open
+    const uid = this.uid
+    if (open) {
+      if (!this.local(open)) return
+      return this.holds(open, uid) ? this.send("DELETE", `${open.id}/units/${uid}`, { removed: open }) : this.send("POST", `${open.id}/units`, { unit_id: uid })
+    }
+    const closed = this.closed.find(t => this.holds(t, uid))
+    if (closed) return this.send("PATCH", `${closed.id}/reopen`)
+    if (this.closed.length) {
+      this.choosing = true
+      return this.render()
+    }
+    return this.start()
+  }
+
+  start() {
+    this.choosing = false
+    return this.send("POST", "", { unit_id: this.uid })
+  }
+
+  // c, or Close on the pill: it keeps its verses and its note.
+  close() {
+    const open = this.open
+    if (open) return this.send("PATCH", `${open.id}/close`)
+  }
+
+  // Reopening closes the open thread; from the offer it takes the verse you're on in with it.
+  reopen(event) {
+    const { id, add } = event.currentTarget.dataset
+    this.choosing = false
+    return this.send("PATCH", `${id}/reopen`, add ? { unit_id: this.uid } : undefined)
+  }
+
+  cancel() {
+    this.choosing = false
+    this.render()
+  }
+
+  away(event) {
+    if (this.choosing && !event.target.closest(".thread-offer, .thread-start")) this.cancel()
+  }
+
+  key(event) {
+    if (event.target.closest("input, textarea, [contenteditable]") || event.metaKey || event.ctrlKey || event.altKey) return
+    if (event.target.closest("select") || event.isComposing) return
+    if (event.key === "Escape" && this.choosing) return this.cancel()
+    if (event.repeat) return
+    if (event.key === "t") { event.preventDefault(); this.toggle() }
+    else if (event.key === "c") { event.preventDefault(); this.close() }
+  }
+
+  // Sends a change; what comes back is the thread as it now stands (none, if taking out its last verse ended it).
+  async send(method, path, body = undefined) {
+    if (this.busy) return // one change at a time: the next is decided from what this one answers
+    this.busy = true
+    try { await this.sendNow(method, path, body) } finally { this.busy = false }
+  }
+
+  async sendNow(method, path, body) {
+    const { removed, ...payload } = body ?? {}
+    const headers = { "X-CSRF-Token": csrfToken(), Accept: "application/json" }
+    if (body) headers["Content-Type"] = "application/json"
+    let response
+    try {
+      response = await fetch(path ? `${this.urlValue}/${path}` : this.urlValue, { method, headers, body: body ? JSON.stringify(payload) : undefined })
+    } catch { return }
+    if (!response.ok) return this.render() // refused: what's drawn is as the server last said
+    const { thread } = await response.json()
+    this.moving(() => {
+      if (thread?.open) this.threads.forEach(t => { if (t.open && t.id !== thread.id) { t.open = false; t.closed_at = new Date().toISOString() } })
+      if (thread) this.threads = this.threads.some(t => t.id === thread.id) ? this.threads.map(t => t.id === thread.id ? thread : t) : [...this.threads, thread]
+      else if (removed) this.threads = this.threads.filter(t => t.id !== removed.id)
+      this.choosing = false
+      this.render()
+    })
+  }
+
+  // Adding or taking out the verse you're on moves the thread between the top and the passage: animated where the
+  // browser can, otherwise it just changes.
+  moving(change) {
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      document.documentElement.classList.add("thread-moving")
+      document.startViewTransition(change).finished.finally(() => document.documentElement.classList.remove("thread-moving"))
+    } else change()
+  }
+}
