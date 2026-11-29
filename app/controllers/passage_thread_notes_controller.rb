@@ -7,6 +7,7 @@ class PassageThreadNotesController < ApplicationController
   before_action :set_note
 
   def show
+    @frame = editor_frame
   end
 
   def update
@@ -28,6 +29,9 @@ class PassageThreadNotesController < ApplicationController
   private
 
   def set_note = @note = @thread.note
+
+  # The notes page loads each of its editors into the one frame (note_editor); the reader's thread tab has its own.
+  def editor_frame = request.headers["Turbo-Frame"] == "note_editor" ? "note_editor" : "thread_note_editor"
 
   # Two first saves at once: the second finds the first's note (the unique index on the thread) and updates it.
   def save_note

@@ -1,5 +1,6 @@
-<%# A thread's note: the same always-open autosaving editor as a passage's, saved to the thread's focus. %>
-<%= turbo_frame_tag "thread_note_editor" do %>
+<%# A thread's note: the same always-open autosaving editor as a passage's, saved to the thread's focus. frame: the
+    one that asked for it. %>
+<%= turbo_frame_tag frame do %>
   <% if focus.archived? %>
     <div class="note-read"><%= note&.content %></div>
   <% else %>

@@ -237,6 +237,15 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "the editor answers in the frame that asks: the notes page's, or the reader's thread tab" do
+    thread = started(3)
+    get focus_thread_note_path(@focus, thread), headers: { "Turbo-Frame" => "note_editor" }
+    assert_select "turbo-frame#note_editor form[action=?]", focus_thread_note_path(@focus, thread)
+    get focus_thread_note_path(@focus, thread), headers: { "Turbo-Frame" => "thread_note_editor" }
+    assert_select "turbo-frame#thread_note_editor form"
+    assert_select "turbo-frame#note_editor", 0
+  end
+
   test "later saves update the same note" do
     thread = started(3)
     put focus_thread_note_path(@focus, thread), params: { note: { content: "one" } }, as: :turbo_stream

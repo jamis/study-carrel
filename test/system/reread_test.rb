@@ -373,6 +373,23 @@ class RereadTest < ApplicationSystemTestCase
     assert_selector ".rr-row.here", text: "Compare Amos 5?"
   end
 
+  test "a thread's note is edited in place, and its row shows the new words on moving on" do
+    thread = PassageThread.start!(@focus, verse(10)).tap { it.add!(verse(11)) }
+    note = @focus.notes.create!(passage_thread: thread, content: "Shepherd")
+    visit focus_notes_path(@focus, at: note.id)
+    row = "#reread_note_#{note.id}"
+    assert_selector "#{row}.here"
+    keys "e"
+    editor = find("#{row} lexxy-editor [contenteditable]", text: "Shepherd")
+    editor.send_keys " and king"
+    assert_selector "#{row} .autosave-status", text: "Saved"
+    editor.send_keys :escape
+    assert_no_selector "#{row} lexxy-editor"
+    assert_selector "#{row} .rr-note", text: "Shepherd and king"
+    assert_equal "Shepherd and king", note.reload.content.to_plain_text.strip
+    assert_equal 1, Note.where(passage_thread: thread).count
+  end
+
   test "a closed thread is reopened from the notes page, which goes on to the reader at its last verse" do
     thread = PassageThread.start!(@focus, verse(10)).tap { it.add!(verse(11)) }
     thread.close!
