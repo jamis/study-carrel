@@ -45,6 +45,9 @@ class ArchivingSystemTest < ApplicationSystemTestCase
 
     find("body").send_keys "c"
     within(".rr-labels-panel") { click_on "quiet" }
+    # the label is only reread: wait for that page, so the next key goes to it
+    assert_selector ".rr-filter.on", text: "the 1 note labelled “quiet”"
+    assert_selector ".reread-pad.labels-open"
     assert_equal [], @old.notes.find_by!(unit: verse(25)).labels.to_a
 
     find("body").send_keys "s"
