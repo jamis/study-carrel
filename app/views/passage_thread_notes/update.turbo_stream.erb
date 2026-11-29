@@ -1,0 +1,7 @@
+<%= render partial: "passage_thread_notes/editor", formats: [ :html ], locals: { thread: @thread, note: (@note if @note.persisted?), focus: @focus } %>
+<%# A note saved under a focus that isn't current changes nothing of the current focus's on the page. %>
+<% if @focus == Current.focus %>
+  <%= turbo_stream.update_all ".focus-notes-count", @focus.notes.count.nonzero?.to_s %>
+  <%# In the reader's note sheet, the focus tab's count of all its notes. %>
+  <%= turbo_stream.replace "focus_sheet_all", partial: "readings/focus_all", locals: { focus: @focus } %>
+<% end %>

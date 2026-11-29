@@ -40,6 +40,15 @@ Rails.application.routes.draw do
     # Naming a label (or an unnamed group of notes), or renaming it, from the reread.
     resources :labels, only: :update
     resource :scratchpad, only: :update
+    # Threads: verses that make one point, with a note on them together. The reader's script drives these as JSON.
+    resources :threads, only: :create, controller: "passage_threads" do
+      member do
+        patch :close
+        patch :reopen
+      end
+      resources :units, only: %i[create destroy], controller: "passage_thread_units"
+      resource :note, only: %i[show update], controller: "passage_thread_notes"
+    end
     # A passage's note under this focus, written from the reader while another focus is current.
     resources :units, only: [] do
       resource :note, only: %i[show update], controller: "unit_notes"

@@ -182,4 +182,32 @@ class ArchivingTest < ActionDispatch::IntegrationTest
     assert_select "turbo-frame#note_editor .note-read", /Under Rest/
     assert_select "turbo-frame#note_editor form", 0
   end
+
+  test "an archived focus's threads can be read but not written" do
+    thread = PassageThread.start!(@focus, verse(3))
+    note = @focus.notes.create!(passage_thread: thread, content: "Together")
+    @focus.archive!
+
+    get focus_thread_note_path(@focus, thread)
+    assert_response :success
+    assert_select ".note-read"
+    assert_select "form", 0
+
+    post focus_threads_path(@focus), params: { unit_id: verse(8).id }, as: :json
+    assert_response :forbidden
+    post focus_thread_units_path(@focus, thread), params: { unit_id: verse(4).id }, as: :json
+    assert_response :forbidden
+    delete focus_thread_unit_path(@focus, thread, verse(3)), as: :json
+    assert_response :forbidden
+    patch close_focus_thread_path(@focus, thread), as: :json
+    assert_response :forbidden
+    patch reopen_focus_thread_path(@focus, thread), as: :json
+    assert_response :forbidden
+    put focus_thread_note_path(@focus, thread), params: { note: { content: "Changed" } }, as: :turbo_stream
+    assert_response :forbidden
+
+    assert thread.reload.open?
+    assert_equal [ verse(3) ], thread.units.to_a
+    assert_equal "Together", note.reload.content.to_plain_text
+  end
 end

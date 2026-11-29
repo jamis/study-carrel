@@ -29,6 +29,18 @@ class PassageThread < ApplicationRecord
 
   def close! = update!(closed_at: Time.current)
 
+  # Starts one, closing the focus's open thread. Should two requests collide on the unique index (SQLite's writes are
+  # serialized, so this is a belt-and-braces), the second tries again, now finding the first's to close.
+  def self.start_retrying!(focus, unit)
+    attempts = 0
+    begin
+      start!(focus, unit)
+    rescue ActiveRecord::RecordNotUnique
+      retry if (attempts += 1) < 2
+      raise
+    end
+  end
+
   # Opens it again, closing the focus's open thread, and puts the verse you're on in it.
   def reopen!(add: nil)
     transaction do
@@ -51,6 +63,7 @@ class PassageThread < ApplicationRecord
   # Takes a verse out. The last of a thread with a note can't go (close it instead); the last of one without deletes
   # the thread and returns nil.
   def remove!(unit)
+    raise Refused, "a closed thread keeps its verses" if closed?
     return self unless passage_thread_units.exists?(unit:)
 
     if passage_thread_units.count == 1
@@ -64,6 +77,15 @@ class PassageThread < ApplicationRecord
     self
   end
 
+  # The thread as the reader's script gets it (JSON), with its verses' first lines and a preview of its note.
+  def reader_state
+    {
+      id:, open: open?, verses_label:, reference:,
+      verses: units.map { { id: it.id, number: it.number, label: it.label, text: it.body.truncate(160) } },
+      note: note&.content&.to_plain_text&.squish&.truncate(200)
+    }
+  end
+
   def first_unit = units.first
   def section = first_unit&.section
 
@@ -74,7 +96,7 @@ class PassageThread < ApplicationRecord
   end
 
   # "Jeremiah 32:37–38, 40"
-  def reference = section.reference(verses_label)
+  def reference = section&.reference(verses_label)
 
   private
 

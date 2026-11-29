@@ -11,6 +11,10 @@ class ReadingsController < ApplicationController
     @next_section = @section.next_section
     @notes_by_unit = @focus.notes.where(unit: @units).index_by(&:unit_id)
     @free_notes = @focus.notes.free.includes(:rich_text_content).order(created_at: :desc, id: :desc).to_a
+    # What the reader's script needs of threads: this section's, and the open one (which may be in another section).
+    threads = @focus.passage_threads.includes(note: :rich_text_content, units: { section: :work })
+    @threads = threads.where(id: PassageThreadUnit.where(unit: @units).select(:passage_thread_id)).order(:id).to_a
+    @open_thread = threads.open.first
     @other_foci = Current.user.foci.others.exists?
     @kept = Current.user.keeps.where(unit: @units).pluck(:unit_id, :remark).to_h { |id, remark| [ id, remark.to_s ] }
   end

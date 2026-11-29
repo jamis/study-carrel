@@ -97,6 +97,42 @@ class IsolationTest < ActionDispatch::IntegrationTest
     assert_equal "Owner's focus", @owner_focus.reload.title
   end
 
+  test "another reader's threads can't be started, changed, closed or noted" do
+    thread = PassageThread.start!(@owner_focus, verse(3))
+    @owner_focus.notes.create!(passage_thread: thread, content: "Owner's thread note")
+    @other.foci.start!(title: "Other's focus")
+    sign_in_as @other
+
+    post focus_threads_path(@owner_focus), params: { unit_id: verse(8).id }, as: :json
+    assert_response :not_found
+    post focus_thread_units_path(@owner_focus, thread), params: { unit_id: verse(8).id }, as: :json
+    assert_response :not_found
+    delete focus_thread_unit_path(@owner_focus, thread, verse(3)), as: :json
+    assert_response :not_found
+    patch close_focus_thread_path(@owner_focus, thread), as: :json
+    assert_response :not_found
+    patch reopen_focus_thread_path(@owner_focus, thread), as: :json
+    assert_response :not_found
+    get focus_thread_note_path(@owner_focus, thread)
+    assert_response :not_found
+    put focus_thread_note_path(@owner_focus, thread), params: { note: { content: "" } }, as: :turbo_stream
+    assert_response :not_found
+
+    assert thread.reload.open?
+    assert_equal [ verse(3) ], thread.units.to_a
+    assert_equal "Owner's thread note", thread.note.content.to_plain_text
+  end
+
+  test "another reader's thread doesn't show in the reader's page" do
+    thread = PassageThread.start!(@owner_focus, verse(3))
+    @other.foci.start!(title: "Other's focus")
+    sign_in_as @other
+    get reading_path("isaiah-kjv", 40, 3)
+    assert_response :success
+    assert_equal [], JSON.parse(css_select("script[data-threads]").first.text)["threads"]
+    assert_nil JSON.parse(css_select("script[data-threads]").first.text)["open"]
+  end
+
   test "saving a position moves only the reader's own focus" do
     other_focus = @other.foci.start!(title: "Other's focus")
     sign_in_as @other

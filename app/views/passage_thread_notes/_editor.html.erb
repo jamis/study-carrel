@@ -1,0 +1,14 @@
+<%# A thread's note: the same always-open autosaving editor as a passage's, saved to the thread's focus. %>
+<%= turbo_frame_tag "thread_note_editor" do %>
+  <% if focus.archived? %>
+    <div class="note-read"><%= note&.content %></div>
+  <% else %>
+    <%= form_with model: (note || Note.new), url: focus_thread_note_path(focus, thread), method: :put,
+          data: { controller: "autosave", autosave_focus_id_value: focus.id, autosave_key_value: "thread-#{thread.id}", action: "submit->autosave#prevent" } do |form| %>
+      <%= form.rich_textarea :content, preset: "notes", rows: 8, placeholder: "What do these verses say together?",
+            aria: { label: "Note on the thread" },
+            data: { autosave_target: "editor", action: "lexxy:initialize->autosave#ready lexxy:change->autosave#changed lexxy:blur->autosave#save" } %>
+      <p class="autosave-status" aria-live="polite" data-autosave-target="status">&nbsp;</p>
+    <% end %>
+  <% end %>
+<% end %>

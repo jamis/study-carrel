@@ -1,0 +1,263 @@
+require "test_helper"
+
+class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
+  setup do
+    load_isaiah
+    @focus = users(:one).foci.start!(title: "Holy")
+    sign_in_as users(:one)
+  end
+
+  def other_chapter(number) = Unit.joins(section: :work).find_by!(works: { slug: "isaiah-kjv" }, sections: { number: 41 }, number:)
+  def json = response.parsed_body
+  def started(*numbers)
+    PassageThread.start!(@focus, verse(numbers.first)).tap { |t| numbers.drop(1).each { |n| t.add!(verse(n)) } }
+  end
+
+  # --- starting
+
+  test "starting a thread takes the verse you're on and answers with the thread" do
+    assert_difference "PassageThread.count", 1 do
+      post focus_threads_path(@focus), params: { unit_id: verse(3).id }, as: :json
+    end
+    assert_response :created
+    thread = PassageThread.last
+    assert_equal [ verse(3) ], thread.units.to_a
+    assert_equal thread.id, json["thread"]["id"]
+    assert json["thread"]["open"]
+    assert_equal "Isaiah 40:3", json["thread"]["reference"]
+    assert_equal [ 3 ], json["thread"]["verses"].map { it["number"] }
+    assert_nil json["thread"]["note"]
+  end
+
+  test "starting one closes the open one" do
+    first = started(3)
+    post focus_threads_path(@focus), params: { unit_id: verse(8).id }, as: :json
+    assert first.reload.closed?
+    assert_equal 1, @focus.passage_threads.open.count
+  end
+
+  test "starting on a verse that doesn't exist is a 404" do
+    post focus_threads_path(@focus), params: { unit_id: 0 }, as: :json
+    assert_response :not_found
+  end
+
+  test "a concurrent start that loses the race to the unique index is retried" do
+    original = PassageThread.method(:start!)
+    raised = false
+    racing = lambda do |*args|
+      next original.call(*args) if raised
+      raised = true
+      raise ActiveRecord::RecordNotUnique, "race"
+    end
+    PassageThread.define_singleton_method(:start!, racing)
+    begin
+      post focus_threads_path(@focus), params: { unit_id: verse(3).id }, as: :json
+    ensure
+      PassageThread.define_singleton_method(:start!, original)
+    end
+    assert_response :created
+    assert_equal 1, @focus.passage_threads.open.count
+  end
+
+  # --- adding and taking out
+
+  test "adding a verse" do
+    thread = started(3)
+    post focus_thread_units_path(@focus, thread), params: { unit_id: verse(5).id }, as: :json
+    assert_response :success
+    assert_equal [ 3, 5 ], json["thread"]["verses"].map { it["number"] }
+    assert_equal "3, 5", json["thread"]["verses_label"]
+  end
+
+  test "a verse of another section is refused" do
+    thread = started(3)
+    post focus_thread_units_path(@focus, thread), params: { unit_id: other_chapter(1).id }, as: :json
+    assert_response :unprocessable_entity
+    assert json["error"].present?
+    assert_equal [ verse(3) ], thread.reload.units.to_a
+  end
+
+  test "a closed thread takes no verses" do
+    thread = started(3)
+    thread.close!
+    post focus_thread_units_path(@focus, thread), params: { unit_id: verse(5).id }, as: :json
+    assert_response :unprocessable_entity
+  end
+
+  test "taking a verse out" do
+    thread = started(3, 5)
+    delete focus_thread_unit_path(@focus, thread, verse(5)), as: :json
+    assert_response :success
+    assert_equal [ 3 ], json["thread"]["verses"].map { it["number"] }
+  end
+
+  test "taking out the last verse of a thread with no note deletes it" do
+    thread = started(3)
+    assert_difference "PassageThread.count", -1 do
+      delete focus_thread_unit_path(@focus, thread, verse(3)), as: :json
+    end
+    assert_response :success
+    assert_nil json["thread"]
+  end
+
+  test "the last verse of a thread with a note can't be taken out" do
+    thread = started(3)
+    @focus.notes.create!(passage_thread: thread, content: "Together")
+    assert_no_difference "PassageThread.count" do
+      delete focus_thread_unit_path(@focus, thread, verse(3)), as: :json
+    end
+    assert_response :unprocessable_entity
+    assert_equal [ verse(3) ], thread.reload.units.to_a
+  end
+
+  test "a closed thread's verses can't be taken out" do
+    thread = started(3, 4)
+    thread.close!
+    delete focus_thread_unit_path(@focus, thread, verse(4)), as: :json
+    assert_response :unprocessable_entity
+    assert_equal [ 3, 4 ], thread.reload.units.map(&:number)
+  end
+
+  test "a verse of another reader's private text is a 404" do
+    work = UserText.new(title: "Diary", source: "Private words.").publish!(users(:two))
+    unit = work.sections.sole.units.sole
+    post focus_threads_path(@focus), params: { unit_id: unit.id }, as: :json
+    assert_response :not_found
+    thread = started(3)
+    post focus_thread_units_path(@focus, thread), params: { unit_id: unit.id }, as: :json
+    assert_response :not_found
+  end
+
+  test "a missing verse is a 404" do
+    post focus_threads_path(@focus), as: :json
+    assert_response :not_found
+  end
+
+  # --- closing and reopening
+
+  test "closing" do
+    thread = started(3)
+    patch close_focus_thread_path(@focus, thread), as: :json
+    assert_response :success
+    assert thread.reload.closed?
+    assert_not json["thread"]["open"]
+  end
+
+  test "closing a closed thread leaves its closing time alone" do
+    thread = started(3)
+    thread.close!
+    closed_at = thread.reload.closed_at
+    patch close_focus_thread_path(@focus, thread), as: :json
+    assert_response :success
+    assert_equal closed_at, thread.reload.closed_at
+  end
+
+  test "reopening closes the open one" do
+    old = started(3)
+    old.close!
+    current = started(8)
+    patch reopen_focus_thread_path(@focus, old), as: :json
+    assert_response :success
+    assert old.reload.open?
+    assert current.reload.closed?
+  end
+
+  test "reopening with a verse adds it" do
+    old = started(3)
+    old.close!
+    patch reopen_focus_thread_path(@focus, old), params: { unit_id: verse(4).id }, as: :json
+    assert_response :success
+    assert_equal [ 3, 4 ], old.reload.units.map(&:number)
+  end
+
+  test "reopening with a verse of another section is refused and changes nothing" do
+    old = started(3)
+    old.close!
+    patch reopen_focus_thread_path(@focus, old), params: { unit_id: other_chapter(1).id }, as: :json
+    assert_response :unprocessable_entity
+    assert old.reload.closed?
+  end
+
+  test "a thread of another focus is a 404 through this one" do
+    elsewhere = users(:one).foci.start!(title: "Mercy")
+    theirs = PassageThread.start!(elsewhere, verse(3))
+    patch close_focus_thread_path(@focus, theirs), as: :json
+    assert_response :not_found
+    assert theirs.reload.open?
+  end
+
+  test "a thread works from a focus that isn't current" do
+    old = users(:one).foci.start!(title: "Older")
+    users(:one).foci.start!(title: "Newest")
+    post focus_threads_path(old), params: { unit_id: verse(3).id }, as: :json
+    assert_response :created
+    assert_equal old, PassageThread.last.focus
+  end
+
+  # --- the note
+
+  test "the thread's note is saved to a real Note on the thread, with no number" do
+    thread = started(3, 4)
+    assert_difference "Note.count", 1 do
+      put focus_thread_note_path(@focus, thread), params: { note: { content: "Together." } }, as: :turbo_stream
+    end
+    assert_response :success
+    assert_equal "true", response.headers["X-Noted"]
+    note = Note.last
+    assert_equal [ thread, @focus, nil, nil ], [ note.passage_thread, note.focus, note.unit, note.number ]
+    assert_equal note.id.to_s, response.headers["X-Note-Id"]
+    assert_select "turbo-stream[action=update][targets=?]", ".focus-notes-count" do
+      assert_select "template", "1"
+    end
+  end
+
+  test "later saves update the same note" do
+    thread = started(3)
+    put focus_thread_note_path(@focus, thread), params: { note: { content: "one" } }, as: :turbo_stream
+    assert_no_difference "Note.count" do
+      put focus_thread_note_path(@focus, thread), params: { note: { content: "two" } }, as: :turbo_stream
+    end
+    assert_equal "two", thread.reload.note.content.to_plain_text
+  end
+
+  test "clearing the editor deletes the note and the thread stays" do
+    thread = started(3)
+    @focus.notes.create!(passage_thread: thread, content: "x")
+    assert_difference "Note.count", -1 do
+      put focus_thread_note_path(@focus, thread), params: { note: { content: "" } }, as: :turbo_stream
+    end
+    assert_equal "false", response.headers["X-Noted"]
+    assert PassageThread.exists?(thread.id)
+  end
+
+  test "a closed thread's note can be written" do
+    thread = started(3)
+    thread.close!
+    put focus_thread_note_path(@focus, thread), params: { note: { content: "Still mine." } }, as: :turbo_stream
+    assert_response :success
+    assert thread.reload.note
+  end
+
+  test "the editor shows the note" do
+    thread = started(3)
+    @focus.notes.create!(passage_thread: thread, content: "Together")
+    get focus_thread_note_path(@focus, thread)
+    assert_response :success
+    assert_select "form[action=?]", focus_thread_note_path(@focus, thread)
+  end
+
+  test "the note saves to the thread's own focus, whichever is current" do
+    old = users(:one).foci.start!(title: "Older")
+    thread = PassageThread.start!(old, verse(3))
+    users(:one).foci.start!(title: "Newest")
+    put focus_thread_note_path(old, thread), params: { note: { content: "Under the older one." } }, as: :turbo_stream
+    assert_response :success
+    assert_equal old, thread.reload.note.focus
+  end
+
+  test "note text is kept out of the logs" do
+    thread = started(3)
+    put focus_thread_note_path(@focus, thread), params: { note: { content: "Private thought." } }, as: :turbo_stream
+    assert_equal "[FILTERED]", request.filtered_parameters.dig("note", "content")
+  end
+end

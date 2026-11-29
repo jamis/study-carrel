@@ -134,4 +134,53 @@ class ReadingsControllerTest < ActionDispatch::IntegrationTest
     get reading_path("isaiah-kjv", 40)
     assert_redirected_to new_session_path
   end
+
+  def threads_data = JSON.parse(css_select("script[data-threads]").first.text)
+  def chapter41(number) = Unit.joins(section: :work).find_by!(works: { slug: "isaiah-kjv" }, sections: { number: 41 }, number:)
+
+  test "the page carries the section's threads for the reader's script" do
+    open = PassageThread.start!(@focus, verse(3))
+    open.add!(verse(4))
+    open.add!(verse(8))
+    @focus.notes.create!(passage_thread: open, content: "These make one point about comfort.")
+    closed = PassageThread.start!(@focus, verse(20))
+    closed.close!
+    PassageThread.start!(@focus, chapter41(1)).close!
+    open.reload.reopen!
+
+    get reading_path("isaiah-kjv", 40, 3)
+    data = threads_data
+    assert_equal [ open.id, closed.id ].sort, data["threads"].map { it["id"] }.sort
+    mine = data["threads"].find { it["id"] == open.id }
+    assert mine["open"]
+    assert_equal [ 3, 4, 8 ], mine["verses"].map { it["number"] }
+    assert_equal "3–4, 8", mine["verses_label"]
+    assert_equal "Isaiah 40:3–4, 8", mine["reference"]
+    assert_equal "These make one point about comfort.", mine["note"]
+    assert_equal open.id, data["open"]["id"]
+    assert_not data["threads"].find { it["id"] == closed.id }["open"]
+  end
+
+  test "the open thread comes along on a verse of another section, but isn't in its threads" do
+    open = PassageThread.start!(@focus, verse(3))
+    get reading_path("isaiah-kjv", 41, 1)
+    data = threads_data
+    assert_equal [], data["threads"]
+    assert_equal open.id, data["open"]["id"]
+    assert_equal "Isaiah 40:3", data["open"]["reference"]
+    assert_equal verse(3).body.truncate(160), data["open"]["verses"].first["text"]
+  end
+
+  test "no threads, no open thread" do
+    get reading_path("isaiah-kjv", 40, 3)
+    assert_equal({ "threads" => [], "open" => nil }, threads_data)
+  end
+
+  test "a thread's note doesn't become the verse's note in the page" do
+    thread = PassageThread.start!(@focus, verse(3))
+    @focus.notes.create!(passage_thread: thread, content: "Thread only.")
+    get reading_path("isaiah-kjv", 40, 3)
+    assert_select ".cell.has", 0
+    assert_no_match "Thread only.", css_select("trix-editor, lexxy-editor, textarea").to_s
+  end
 end
