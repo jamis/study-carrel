@@ -69,39 +69,35 @@
    band of paper the same width, the text where it was. Comparing keeps the entries (below). */
 .rr-run { max-width: none; }
 .reread :is(.rr-new, .rr-gone) { max-width: var(--measure); }
-:is(.rr-row, .rr-bare) {
+.rr-row {
   --pad-l: 24px; --pad-r: 20px;
   position: relative; display: flex; flex-direction: column; padding: 28px var(--pad-r) 28px var(--pad-l); scroll-margin-block: 24px;
 }
-:is(.rr-row, .rr-bare) > * { max-width: calc(var(--measure) - var(--pad-l) - var(--pad-r)); }
+.rr-row > * { max-width: calc(var(--measure) - var(--pad-l) - var(--pad-r)); }
 /* The line between entries, and the ornament on it; none over the first, or on either side of the cursor's band. */
-:is(.rr-row, .rr-bare)::before {
+.rr-row::before {
   content: ""; position: absolute; top: 0; left: calc(-1 * var(--bleed-l)); right: calc(-1 * var(--bleed-r)); max-width: none;
   border-top: 1px solid var(--rule);
 }
-:is(.rr-row, .rr-bare)::after {
+.rr-row::after {
   content: "❧"; position: absolute; top: -.75em; left: calc(var(--pad-l) + 2rem - 8px); max-width: none; padding: 0 8px;
   background: var(--bg); font-size: 15px; line-height: 1.5; color: var(--ink-faint);
 }
-.rr-run > :is(.rr-row, .rr-bare):first-child::before, .rr-run > :is(.rr-row, .rr-bare):first-child::after,
+.rr-run > .rr-row:first-child::before, .rr-run > .rr-row:first-child::after,
 .rr-run > .rr-free-notes:first-child > .rr-row:first-child::before, .rr-run > .rr-free-notes:first-child > .rr-row:first-child::after { display: none; }
 .rr-cursor-on .rr-row.here::before, .rr-cursor-on .rr-row.here::after,
-.rr-cursor-on .rr-row.here + :is(.rr-row, .rr-bare)::before, .rr-cursor-on .rr-row.here + :is(.rr-row, .rr-bare)::after { display: none; }
+.rr-cursor-on .rr-row.here + .rr-row::before, .rr-cursor-on .rr-row.here + .rr-row::after { display: none; }
 /* A thread on the notes page: its verses in full, the numbers in the margin (drawn, so the text stays plain for the
    scripts that quote it), a quiet line where verses are left out; the 〰 that marks the reference; "still open"; and the
-   verbs of a thread. One with no note yet is an entry that isn't a row of the run (no number, nothing to label). */
+   verbs of a thread. */
 .rr-thread-passage .rr-verse, .rr-thread-passage .rr-gap { display: block; position: relative; }
 .rr-thread-passage .rr-verse::before { content: attr(data-n); position: absolute; right: 100%; margin-right: 8px; top: .35em; font: 11px var(--sans); color: var(--ink-faint); }
 .rr-thread-passage .rr-gap { margin: .2em 0; font: 12px var(--sans); color: var(--ink-faint); }
 .rr-thread-passage .rr-gap::before { content: attr(data-gap); }
 .rr-mark { color: var(--ink-faint); letter-spacing: 0; }
 .rr-open { font: 11.5px var(--sans); color: var(--ink-faint); }
-.rr-none { color: var(--ink-faint); font-style: italic; }
-.rr-read, .rr-acts .rr-reopen, .rr-bare-acts :is(.rr-read, .rr-reopen) { font: inherit; font-size: 12.5px; color: var(--ink-faint); text-decoration: none; border: 0; background: none; padding: 0; }
+.rr-read, .rr-acts .rr-reopen { font: inherit; font-size: 12.5px; color: var(--ink-faint); text-decoration: none; border: 0; background: none; padding: 0; }
 .rr-read:hover, .rr-reopen:hover { color: var(--accent); }
-.rr-bare-acts { display: flex; gap: 14px; margin-left: auto; }
-.rr-bare .rr-labels { display: flex; }
-.rr-bare .rr-labels:not(:has(a, button)) { display: none; }
 .rr-acts .inline-form { display: contents; }
 
 /* Across the end of the passages and the start of the notes on the whole focus, as between any two. */

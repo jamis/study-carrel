@@ -392,12 +392,10 @@ class RereadTest < ApplicationSystemTestCase
 
   test "a closed thread is reopened from the notes page, which goes on to the reader at its last verse" do
     thread = PassageThread.start!(@focus, verse(10)).tap { it.add!(verse(11)) }
+    note = @focus.notes.create!(passage_thread: thread, content: "Shepherd")
     thread.close!
-    visit focus_notes_path(@focus)
-    within("#thread_#{thread.id}") do
-      assert_text "No note yet."
-      click_on "Reopen"
-    end
+    visit focus_notes_path(@focus, at: note.id)
+    within("#reread_note_#{note.id}") { click_on "Reopen" }
     assert_current_path reading_path("isaiah-kjv", 40, 11)
     assert thread.reload.open?
   end

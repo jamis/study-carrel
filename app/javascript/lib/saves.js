@@ -11,3 +11,10 @@ export function track(key, saving) {
 export async function settled(key) {
   while (underway.has(key)) await underway.get(key)
 }
+
+// Text that didn't save waits in sessionStorage for its editor to open again (see autosave_controller).
+export const unsavedKey = (param, key) => `unsaved-${param}:${key}`
+
+export function hasUnsaved(param, key) {
+  try { return sessionStorage.getItem(unsavedKey(param, key)) != null } catch { return false }
+}

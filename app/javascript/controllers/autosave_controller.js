@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 import { Turbo } from "@hotwired/turbo-rails"
 import { csrfToken } from "lib/request"
-import { track } from "lib/saves"
+import { track, unsavedKey } from "lib/saves"
 
 const FIRST_RETRY = 5000
 const MAX_RETRY = 60000
@@ -111,7 +111,10 @@ export default class extends Controller {
       if (!response.ok) {
         // Server trouble may pass; any other refusal will only repeat.
         retry = response.status >= 500 || response.status === 408 || response.status === 429
-        if (response.status === 409) failure = "Not saved: this focus is no longer current."
+        // A thread with no note doesn't last (see thread_controller), so one can go while its editor is open.
+        this.gone = response.status === 404 && this.keyValue.startsWith("thread-")
+        if (this.gone) failure = "Not saved: this thread has gone. Copy your words to keep them."
+        else if (response.status === 409) failure = "Not saved: this focus is no longer current."
         else if (!retry) failure = this.paramValue === "note" ? "Couldn't save this note." : "Couldn't save."
         throw new Error(response.status)
       }
@@ -144,7 +147,7 @@ export default class extends Controller {
   }
 
   get #storageKey() {
-    return `unsaved-${this.paramValue}:${this.keyValue || `${this.focusIdValue}:${this.unitIdValue}`}`
+    return unsavedKey(this.paramValue, this.keyValue || `${this.focusIdValue}:${this.unitIdValue}`)
   }
 
   // Storage can be unavailable (private windows, blocked site data); then there's nothing to restore.

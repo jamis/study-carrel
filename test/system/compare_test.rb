@@ -394,10 +394,8 @@ class CompareTest < ApplicationSystemTestCase
 
   test "a thread's note is compared like any other: its reference and first verse on the band, and it can join a group" do
     thread = PassageThread.start!(@focus, verse(10)).tap { it.add!(verse(11)); it.add!(verse(13)) }
-    thread.close!
     thread_note = @focus.notes.create!(passage_thread: thread, content: "Comfort in the middle")
-    bare = PassageThread.start!(@focus, verse(20))
-    bare.close!
+    thread.close!
     visit focus_notes_path(@focus, at: thread_note.id)
     assert_selector ".rr-row.here", text: "Comfort in the middle"
 
@@ -407,8 +405,7 @@ class CompareTest < ApplicationSystemTestCase
       assert_selector ".cmp-line", text: /#{verse(10).body[0, 20]}/
       assert_no_text verse(11).body[0, 20]
     end
-    # The note on the thread makes a new group with another; the thread with no note is never among the others.
-    assert_no_selector ".rr-row", text: "No note yet", visible: true
+    # The note on the thread makes a new group with another.
     find(".rr-row", text: "The word stands").find(".cmp-put", text: "+").click
     assert_selector ".rr-cmp-card .cmp-with", text: "with 40:8"
     group = (thread_note.labels.reload & @stands.labels.reload).sole

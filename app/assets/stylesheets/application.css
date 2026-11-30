@@ -439,6 +439,7 @@
   .thread-pill .thread-tog { border-left: 1px solid color-mix(in srgb, var(--accent) 30%, var(--rule)); color: var(--ink-soft); }
   .thread-pill .thread-tog.in { color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
   .thread-pill .thread-shut, .thread-pill .thread-reopen { border-left: 1px solid color-mix(in srgb, var(--accent) 30%, var(--rule)); color: var(--ink-faint); font-size: 12px; }
+  .thread-shut .narrow { display: none; }
   .thread-pill.closed { border-style: dashed; border-color: var(--rule); }
   .thread-pill.closed .thread-label { color: var(--ink-soft); }
   .thread-pill.closed .thread-reopen { color: var(--ink-soft); font-size: 13px; }
@@ -712,6 +713,9 @@
     .thread-pill, .thread-start { margin-left: auto; min-width: 0; }
     .thread-pill > * { min-height: 36px; padding-inline: 8px; }
     .thread-pill .thread-label .tw { display: none; } /* the room goes to the verses */
+    .thread-shut .wide { display: none; }
+    .thread-shut .narrow { display: inline; }
+    .thread-pill .thread-shut.discard { justify-content: center; min-width: 36px; }
     .thread-offer { left: 8px; }
     /* No margin to hang verse numbers in on a phone: they run inline. */
     .agg .tv2 .vn { position: static; margin-right: .3em; vertical-align: .6em; }

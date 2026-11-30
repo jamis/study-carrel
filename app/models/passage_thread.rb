@@ -1,10 +1,14 @@
-# A thread gathers verses that make one point, possibly with gaps ("37–38, 40"), and carries a note on them together.
-# It stays within one section. A focus has at most one open thread (the partial unique index); closed ones can be
-# reopened. A thread's note is a real Note, with no unit of its own. (Named PassageThread: a Thread model would shadow
-# Ruby's. The interface says "thread".)
+# A thread gathers verses that make one point, possibly with gaps ("37–38, 40"), so that one note can be written on
+# them together. It stays within one section. A focus has at most one open thread (the partial unique index); closed
+# ones can be reopened. It lasts only with a note: one without is discarded on closing (so on starting or reopening
+# another) or on switching focus, and swept once left untouched. A thread's note is a real Note, with no unit of its
+# own. (Named PassageThread: a Thread model would shadow Ruby's. The interface says "thread".)
 class PassageThread < ApplicationRecord
   # A change the thread's rules refuse: a verse from another section, a closed thread, the last verse of one with a note.
   class Refused < StandardError; end
+
+  # How long a thread with no note is left, counted from the last change to its verses or its note.
+  STALE_AFTER = 12.hours
 
   belongs_to :focus
   has_many :passage_thread_units, dependent: :delete_all
@@ -15,6 +19,15 @@ class PassageThread < ApplicationRecord
 
   scope :open, -> { where(closed_at: nil) }
   scope :closed, -> { where.not(closed_at: nil) }
+  scope :noteless, -> { where.missing(:note) }
+  # Untouched too long to keep without a note (updated_at moves with its verses and its note: see their touches).
+  scope :stale, -> { noteless.where(updated_at: ...STALE_AFTER.ago) }
+  # Those still to be shown: all but the stale ones, which the sweep may not have got to.
+  scope :lasting, -> { where(id: Note.where.not(passage_thread_id: nil).select(:passage_thread_id)).or(where(updated_at: STALE_AFTER.ago..)) }
+
+  # Run hourly (config/recurring.yml). In one transaction (SQLite's are IMMEDIATE), so no note can arrive between a
+  # thread being found without one and its going.
+  def self.sweep! = transaction { stale.destroy_all }
 
   # Starts a thread on the verse you're on, closing the focus's open one.
   def self.start!(focus, unit)
@@ -27,7 +40,19 @@ class PassageThread < ApplicationRecord
   def open? = closed_at.nil?
   def closed? = !open?
 
-  def close! = update!(closed_at: Time.current)
+  # Closes it, keeping it for its note. With none there is nothing to keep: it's discarded, and nil returned. (One
+  # already closed, its note since cleared, goes the same way.)
+  def close!
+    transaction do
+      if reload_note
+        update!(closed_at: Time.current) if open?
+        self
+      else
+        destroy!
+        nil
+      end
+    end
+  end
 
   # Starts one, closing the focus's open thread. Should two requests collide on the unique index (SQLite's writes are
   # serialized, so this is a belt-and-braces), the second tries again, now finding the first's to close.
@@ -56,6 +81,7 @@ class PassageThread < ApplicationRecord
 
     check_section!(unit)
     passage_thread_units.find_or_create_by!(unit:)
+    touch
     units.reset
     self
   end
@@ -73,6 +99,7 @@ class PassageThread < ApplicationRecord
       return nil
     end
     passage_thread_units.where(unit:).delete_all
+    touch
     units.reset
     self
   end
@@ -82,7 +109,7 @@ class PassageThread < ApplicationRecord
   def reader_state
     noted = focus.notes.where(unit_id: units.map(&:id)).pluck(:unit_id).to_set
     {
-      id:, open: open?, closed_at: closed_at&.iso8601(3), verses_label:, reference:,
+      id:, open: open?, closed_at: closed_at&.iso8601(3), lasts_ms:, verses_label:, reference:,
       verses: units.map { { id: it.id, number: it.number, label: it.label, text: it.body.truncate(160), noted: noted.include?(it.id) } },
       note: note&.content&.to_plain_text&.squish&.truncate(200)
     }
@@ -118,6 +145,9 @@ class PassageThread < ApplicationRecord
   def reference = section&.reference(verses_label)
 
   private
+
+  # How long it has left, were it to have no note.
+  def lasts_ms = [ ((updated_at + STALE_AFTER - Time.current) * 1000).round, 0 ].max
 
   def check_section!(unit)
     here = section

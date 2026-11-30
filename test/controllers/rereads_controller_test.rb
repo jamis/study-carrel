@@ -187,35 +187,22 @@ class RereadsControllerTest < ActionDispatch::IntegrationTest
     assert_select ".rr-row[data-note-id='#{closed.note.id}'] form[action=?] button", reopen_focus_thread_path(@focus, closed, back: "notes"), text: "Reopen"
   end
 
-  test "a thread with no note reads No note yet, with only Read it and Reopen, and is no part of the run" do
-    bare = thread_of(10, 11, close: true)
+  test "a thread with no note isn't on the notes page" do
+    bare = thread_of(10, 11)
     get focus_notes_path(@focus)
     assert_select ".rr-row[data-note-id]", 2
-    assert_select ".rr-filter", /2 notes/
-    assert_select "#thread_#{bare.id}.rr-bare" do
-      assert_select ".rr-cite", "Isaiah 40:10–11"
-      assert_select ".rr-note", /No note yet/
-      assert_select "a", text: "Read it"
-      assert_select "form[action=?] button", reopen_focus_thread_path(@focus, bare, back: "notes"), text: "Reopen"
-      assert_select ".rr-add, .rr-find, .rr-edit", 0
-    end
-    # between the notes on 40:3 and 40:25, where its first verse comes
-    ids = css_select(".rr-run > article").map { it["id"] }
-    assert_equal [ "thread_#{bare.id}" ], ids.grep(/thread_/)
-    assert_operator ids.index("thread_#{bare.id}"), :>, ids.index("reread_note_#{@early.id}")
-    assert_operator ids.index("thread_#{bare.id}"), :<, ids.index("reread_note_#{@late.id}")
-
-    waiting = @late.label!("waiting")
-    get focus_notes_path(@focus, label: waiting.id)
-    assert_select ".rr-bare", 0
+    assert_select ".rr-run > article", 2
+    assert_select "a[href=?]", reading_path("isaiah-kjv", 40, 11), 0
+    assert PassageThread.exists?(bare.id)
   end
 
   test "an archived focus's thread offers no Reopen" do
-    thread = thread_of(10, close: true)
+    thread = thread_of(10, note: "Closed one", close: true)
     @focus.archive!
     get focus_notes_path(@focus)
-    assert_select "#thread_#{thread.id} a", text: "Read it"
-    assert_select "#thread_#{thread.id} button", 0
+    row = ".rr-row[data-note-id='#{thread.note.id}']"
+    assert_select "#{row} a.rr-ref" # still a way into the reader
+    assert_select "#{row} button", text: "Reopen", count: 0
   end
 
   test "the delete page counts a thread's note among the notes on passages" do

@@ -8,6 +8,7 @@ class PassageThreadTest < ActiveSupport::TestCase
   end
 
   def other_chapter(number) = Unit.joins(section: :work).find_by!(works: { slug: "isaiah-kjv" }, sections: { number: 41 }, number:)
+  def noted(thread) = thread.tap { it.create_note!(focus: it.focus, content: "One point") }
 
   test "a thread starts with the verse you're on, open" do
     thread = PassageThread.start!(@focus, verse(3))
@@ -16,12 +17,19 @@ class PassageThreadTest < ActiveSupport::TestCase
     assert_equal thread, @focus.passage_threads.open.first
   end
 
-  test "only one thread is open per focus: starting another closes the first" do
-    first = PassageThread.start!(@focus, verse(3))
+  test "only one thread is open per focus: starting another closes the first, if it has a note" do
+    first = noted(PassageThread.start!(@focus, verse(3)))
     second = PassageThread.start!(@focus, verse(8))
     assert first.reload.closed?
     assert second.open?
     assert_equal 1, @focus.passage_threads.open.count
+  end
+
+  test "starting another discards the open one if it has no note" do
+    first = PassageThread.start!(@focus, verse(3))
+    second = PassageThread.start!(@focus, verse(8))
+    assert_not PassageThread.exists?(first.id)
+    assert_equal [ second ], @focus.passage_threads.to_a
   end
 
   test "each focus keeps its own open thread" do
@@ -58,7 +66,7 @@ class PassageThreadTest < ActiveSupport::TestCase
   end
 
   test "a closed thread takes no verses until it is reopened" do
-    thread = PassageThread.start!(@focus, verse(3))
+    thread = noted(PassageThread.start!(@focus, verse(3)))
     thread.close!
     assert_raises(PassageThread::Refused) { thread.add!(verse(4)) }
   end
@@ -83,23 +91,123 @@ class PassageThreadTest < ActiveSupport::TestCase
   end
 
   test "close and reopen; reopening closes the thread that's open, and can add the verse you're on" do
-    first = PassageThread.start!(@focus, verse(3))
-    first.close!
+    first = noted(PassageThread.start!(@focus, verse(3)))
+    assert_equal first, first.close!
     assert first.closed?
     assert_not_nil first.closed_at
 
-    second = PassageThread.start!(@focus, verse(8))
+    second = noted(PassageThread.start!(@focus, verse(8)))
     first.reopen!(add: verse(4))
     assert first.reload.open?
     assert second.reload.closed?
     assert_equal [ 3, 4 ], first.units.map(&:number)
   end
 
-  test "reopening one that is open, or refusing a verse from elsewhere, leaves it as it was" do
+  test "reopening discards the open one if it has no note" do
+    first = noted(PassageThread.start!(@focus, verse(3)))
+    first.close!
+    second = PassageThread.start!(@focus, verse(8))
+    first.reopen!
+    assert_not PassageThread.exists?(second.id)
+    assert first.reload.open?
+  end
+
+  test "closing a thread with no note discards it, open or closed" do
     thread = PassageThread.start!(@focus, verse(3))
+    assert_nil thread.close!
+    assert_not PassageThread.exists?(thread.id)
+
+    cleared = noted(PassageThread.start!(@focus, verse(3)))
+    cleared.close!
+    cleared.note.destroy!
+    assert_nil cleared.close!
+    assert_not PassageThread.exists?(cleared.id)
+  end
+
+  test "closing a closed thread leaves its closing time alone" do
+    thread = noted(PassageThread.start!(@focus, verse(3)))
+    thread.close!
+    closed_at = thread.reload.closed_at
+    travel 1.hour
+    thread.close!
+    assert_equal closed_at, thread.reload.closed_at
+  end
+
+  test "reopening one that is open, or refusing a verse from elsewhere, leaves it as it was" do
+    thread = noted(PassageThread.start!(@focus, verse(3)))
     thread.close!
     assert_raises(PassageThread::Refused) { thread.reopen!(add: other_chapter(1)) }
     assert thread.reload.closed?
+  end
+
+  # --- going stale
+
+  test "the sweep drops threads with no note left untouched for twelve hours, open or closed" do
+    open = PassageThread.start!(@focus, verse(3))
+    closed = noted(PassageThread.start!(@other, verse(3)))
+    closed.close!
+    closed.note.destroy!
+    travel 12.hours + 1.minute
+    PassageThread.sweep!
+    assert_not PassageThread.exists?(open.id)
+    assert_not PassageThread.exists?(closed.id)
+  end
+
+  test "the sweep keeps a thread with a note, however old, and a fresh one with none" do
+    old = noted(PassageThread.start!(@focus, verse(3)))
+    travel 30.days
+    fresh = PassageThread.start!(@other, verse(3))
+    travel 11.hours
+    PassageThread.sweep!
+    assert PassageThread.exists?(old.id)
+    assert PassageThread.exists?(fresh.id)
+    assert_equal "One point", old.reload.note.content.to_plain_text
+  end
+
+  test "adding or taking out a verse, and writing or clearing the note, starts its twelve hours again" do
+    thread = PassageThread.start!(@focus, verse(3))
+    changes = [
+      -> { thread.add!(verse(4)) },
+      -> { thread.remove!(verse(4)) },
+      -> { noted(thread) },
+      -> { thread.note.update!(content: "Said better") },
+      -> { thread.note.destroy! }
+    ]
+    changes.each do |change|
+      travel 11.hours
+      change.call
+      assert_in_delta Time.current, thread.reload.updated_at, 1.second
+    end
+  end
+
+  test "lasting leaves out the stale ones the sweep hasn't got to" do
+    kept = noted(PassageThread.start!(@focus, verse(3)))
+    stale = PassageThread.start!(@other, verse(3))
+    travel 13.hours
+    assert_equal [ kept ], PassageThread.lasting.to_a
+    assert PassageThread.exists?(stale.id)
+  end
+
+  # --- switching focus
+
+  test "making a focus current discards the others' open threads that have no note" do
+    bare = PassageThread.start!(@focus, verse(3))
+    third = users(:one).foci.start!(title: "Third")
+    assert_not PassageThread.exists?(bare.id)
+
+    mine = PassageThread.start!(third, verse(3))
+    theirs = PassageThread.start!(users(:two).foci.start!(title: "Theirs"), verse(3))
+    kept = noted(PassageThread.start!(@focus, verse(8)))
+    third.make_current!
+    assert PassageThread.exists?(mine.id), "its own stays"
+    assert PassageThread.exists?(theirs.id), "another reader's stays"
+    assert kept.reload.open?
+  end
+
+  test "changing a focus without switching keeps its thread" do
+    thread = PassageThread.start!(@focus, verse(3))
+    @other.update!(title: "Mercies")
+    assert PassageThread.exists?(thread.id)
   end
 
   test "its verses read as runs: 17–18, 20" do

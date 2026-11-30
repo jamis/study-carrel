@@ -9,8 +9,11 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
 
   def other_chapter(number) = Unit.joins(section: :work).find_by!(works: { slug: "isaiah-kjv" }, sections: { number: 41 }, number:)
   def json = response.parsed_body
-  def started(*numbers)
-    PassageThread.start!(@focus, verse(numbers.first)).tap { |t| numbers.drop(1).each { |n| t.add!(verse(n)) } }
+  def started(*numbers, note: nil)
+    PassageThread.start!(@focus, verse(numbers.first)).tap do |t|
+      numbers.drop(1).each { |n| t.add!(verse(n)) }
+      t.create_note!(focus: @focus, content: note) if note
+    end
   end
 
   # --- starting
@@ -37,11 +40,17 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ false, true ], json["thread"]["verses"].map { it["noted"] }
   end
 
-  test "starting one closes the open one" do
-    first = started(3)
+  test "starting one closes the open one, if it has a note" do
+    first = started(3, note: "x")
     post focus_threads_path(@focus), params: { unit_id: verse(8).id }, as: :json
     assert first.reload.closed?
     assert_equal 1, @focus.passage_threads.open.count
+  end
+
+  test "starting one discards the open one with no note" do
+    first = started(3)
+    post focus_threads_path(@focus), params: { unit_id: verse(8).id }, as: :json
+    assert_not PassageThread.exists?(first.id)
   end
 
   test "starting on a verse that doesn't exist is a 404" do
@@ -86,7 +95,7 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "a closed thread takes no verses" do
-    thread = started(3)
+    thread = started(3, note: "x")
     thread.close!
     post focus_thread_units_path(@focus, thread), params: { unit_id: verse(5).id }, as: :json
     assert_response :unprocessable_entity
@@ -119,7 +128,7 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "a closed thread's verses can't be taken out" do
-    thread = started(3, 4)
+    thread = started(3, 4, note: "x")
     thread.close!
     delete focus_thread_unit_path(@focus, thread, verse(4)), as: :json
     assert_response :unprocessable_entity
@@ -144,15 +153,24 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
   # --- closing and reopening
 
   test "closing" do
-    thread = started(3)
+    thread = started(3, note: "x")
     patch close_focus_thread_path(@focus, thread), as: :json
     assert_response :success
     assert thread.reload.closed?
     assert_not json["thread"]["open"]
   end
 
-  test "closing a closed thread leaves its closing time alone" do
+  test "closing a thread with no note deletes it" do
     thread = started(3)
+    assert_difference "PassageThread.count", -1 do
+      patch close_focus_thread_path(@focus, thread), as: :json
+    end
+    assert_response :success
+    assert_nil json["thread"]
+  end
+
+  test "closing a closed thread leaves its closing time alone" do
+    thread = started(3, note: "x")
     thread.close!
     closed_at = thread.reload.closed_at
     patch close_focus_thread_path(@focus, thread), as: :json
@@ -160,8 +178,17 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
     assert_equal closed_at, thread.reload.closed_at
   end
 
+  test "closing a closed thread whose note has been cleared deletes it" do
+    thread = started(3, note: "x")
+    thread.close!
+    thread.note.destroy!
+    patch close_focus_thread_path(@focus, thread), as: :json
+    assert_response :success
+    assert_not PassageThread.exists?(thread.id)
+  end
+
   test "reopening from the notes page (a form, not the reader's script) goes to the reader at the thread's last verse" do
-    old = started(3, 4, 6)
+    old = started(3, 4, 6, note: "x")
     old.close!
     patch reopen_focus_thread_path(@focus, old, back: "notes")
     assert_redirected_to reading_path("isaiah-kjv", 40, 6)
@@ -169,9 +196,9 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "reopening closes the open one" do
-    old = started(3)
+    old = started(3, note: "x")
     old.close!
-    current = started(8)
+    current = started(8, note: "y")
     patch reopen_focus_thread_path(@focus, old), as: :json
     assert_response :success
     assert old.reload.open?
@@ -179,7 +206,7 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "reopening with a verse adds it" do
-    old = started(3)
+    old = started(3, note: "x")
     old.close!
     patch reopen_focus_thread_path(@focus, old), params: { unit_id: verse(4).id }, as: :json
     assert_response :success
@@ -187,7 +214,7 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "reopening with a verse of another section is refused and changes nothing" do
-    old = started(3)
+    old = started(3, note: "x")
     old.close!
     patch reopen_focus_thread_path(@focus, old), params: { unit_id: other_chapter(1).id }, as: :json
     assert_response :unprocessable_entity
@@ -266,7 +293,7 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "a closed thread's note can be written" do
-    thread = started(3)
+    thread = started(3, note: "x")
     thread.close!
     put focus_thread_note_path(@focus, thread), params: { note: { content: "Still mine." } }, as: :turbo_stream
     assert_response :success
@@ -283,11 +310,17 @@ class PassageThreadsControllerTest < ActionDispatch::IntegrationTest
 
   test "the note saves to the thread's own focus, whichever is current" do
     old = users(:one).foci.start!(title: "Older")
-    thread = PassageThread.start!(old, verse(3))
     users(:one).foci.start!(title: "Newest")
+    thread = PassageThread.start!(old, verse(3))
     put focus_thread_note_path(old, thread), params: { note: { content: "Under the older one." } }, as: :turbo_stream
     assert_response :success
     assert_equal old, thread.reload.note.focus
+  end
+
+  test "the thread's answer says how long it has left without a note, by the server's clock" do
+    freeze_time
+    post focus_threads_path(@focus), params: { unit_id: verse(3).id }, as: :json
+    assert_equal PassageThread::STALE_AFTER.in_milliseconds, json["thread"]["lasts_ms"]
   end
 
   test "note text is kept out of the logs" do

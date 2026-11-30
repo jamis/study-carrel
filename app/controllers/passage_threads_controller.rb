@@ -5,14 +5,14 @@ class PassageThreadsController < ApplicationController
   before_action :set_thread, only: %i[close reopen]
   before_action :set_unit, if: -> { action_name == "create" || params[:unit_id].present? }
 
-  # Starts one on the verse you're on, closing the open one.
+  # Starts one on the verse you're on, closing the open one (discarding it, if it has no note).
   def create
     render_thread PassageThread.start_retrying!(@focus, @unit), status: :created
   end
 
+  # Answers with no thread if, having no note, it was discarded.
   def close
-    @thread.close! if @thread.open?
-    render_thread @thread
+    render_thread @thread.close!
   end
 
   # Opens it again, closing the open one, and puts the verse you're on in it if one is given.

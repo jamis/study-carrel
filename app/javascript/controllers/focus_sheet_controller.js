@@ -8,7 +8,7 @@ const TW = `<svg class="tw" viewBox="0 0 15 12" aria-hidden="true"><path d="M1 9
 // The reader's note sheet, turned between its tabs: the passage's note, a thread's note, and the focus. The tab stays
 // put as the verse changes, and for the sitting (sessionStorage); f turns to the focus and back. The Thread tab is there
 // only while thread_controller names a thread (the thread value): without one the passage's note shows in its place,
-// until there's one again. It is that thread's note, the verses with notes of their own, and Close or Reopen. The focus tab lists the notes on the whole focus, newest
+// until there's one again. It is that thread's note, the verses with notes of their own, and Close or Reopen (Discard, with no note). The focus tab lists the notes on the whole focus, newest
 // first, under a "+ New note" slip (n): a note opens as an editor in its place, one at a time, and stays open until
 // Esc or another is opened; a new one left empty goes. A new note is made, and handed its number, by its first save
 // (the reply puts its number in its head). On phones the sheet's handle shows the tab it's on, and a change of verse
@@ -85,14 +85,18 @@ export default class extends Controller {
   }
 
   // Redrawn only when it changes, so a button keeps the keyboard's place.
-  #fillFoot({ id, open }) {
-    const key = `${id}:${open}`
+  #fillFoot({ id, open, note }) {
+    const noted = Boolean(note)
+    const key = `${id}:${open}:${noted}`
     if (this.threadFootTarget.dataset.thread === key) return
     this.threadFootTarget.dataset.thread = key
     const focused = this.threadFootTarget.contains(document.activeElement)
-    this.threadFootTarget.innerHTML = open
-      ? `<button type="button" data-action="thread#close">Close the thread</button><span>When it's all there. Reopen it any time to add more.</span>`
-      : `<button type="button" data-action="thread#reopen" data-id="${Number(id)}">Reopen</button><span>Closed. Its note can still be written; reopen it to add or take out verses.</span>`
+    const [action, verb, why] = open
+      ? noted ? ["close", "Close the thread", "When it's all there. Reopen it any time to add more."]
+        : ["close", "Discard the thread", "A thread is kept only with a note."]
+      : noted ? ["reopen", "Reopen", "Closed. Its note can still be written; reopen it to add or take out verses."]
+        : ["discard", "Discard the thread", "With no note, it will be dropped. Write one to keep it."]
+    this.threadFootTarget.innerHTML = `<button type="button" data-action="thread#${action}" data-id="${Number(id)}">${verb}</button><span>${why}</span>`
     if (focused) this.threadFootTarget.querySelector("button").focus()
   }
 

@@ -12,8 +12,11 @@ class ThreadsTest < ApplicationSystemTestCase
 
   def keys(*keys) = page.driver.browser.action.send_keys(*keys).perform
 
-  def thread_on(*numbers)
-    PassageThread.start!(@focus, verse(numbers.first)).tap { |thread| numbers.drop(1).each { thread.add!(verse(it)) } }
+  def thread_on(*numbers, note: nil)
+    PassageThread.start!(@focus, verse(numbers.first)).tap do |thread|
+      numbers.drop(1).each { thread.add!(verse(it)) }
+      note_on thread, note if note
+    end
   end
 
   test "start a thread on a verse, read the next one apart from it, and add it" do
@@ -81,13 +84,14 @@ class ThreadsTest < ApplicationSystemTestCase
     assert_no_selector ".agg .tv2"
     assert_selector ".thread-tog", text: "+ 11"
 
-    keys "c"
+    keys "c" # no note: it's discarded
     assert_selector ".thread-start", text: "Thread"
-    assert_predicate PassageThread.last, :closed?
+    assert_no_selector ".agg .tv2"
+    assert_equal 0, PassageThread.count
   end
 
   test "closing a thread keeps it read together on its verses, with Reopen on the pill" do
-    thread = thread_on 10, 11
+    thread = thread_on 10, 11, note: "Twice."
     visit reading_path("isaiah-kjv", 40, 10)
     find(".thread-shut").click
 
@@ -103,7 +107,7 @@ class ThreadsTest < ApplicationSystemTestCase
   end
 
   test "t on a closed thread's verse reopens it" do
-    thread = thread_on 10, 11
+    thread = thread_on 10, 11, note: "Twice."
     thread.close!
     visit reading_path("isaiah-kjv", 40, 11)
     assert_selector ".thread-pill.closed"
@@ -113,9 +117,9 @@ class ThreadsTest < ApplicationSystemTestCase
   end
 
   test "on a verse no thread holds, Thread offers the threads closed in this chapter, or a new one" do
-    old = thread_on 10, 11
+    old = thread_on 10, 11, note: "Twice."
     old.update!(closed_at: 2.days.ago)
-    newer = thread_on 13
+    newer = thread_on 13, note: "Once."
     newer.close!
     visit reading_path("isaiah-kjv", 40, 20)
 
@@ -142,7 +146,7 @@ class ThreadsTest < ApplicationSystemTestCase
   end
 
   test "the offer's New thread starts one on the verse, leaving the closed ones closed" do
-    old = thread_on 10, 11
+    old = thread_on 10, 11, note: "Twice."
     old.close!
     visit reading_path("isaiah-kjv", 40, 20)
     click_on "Thread"
@@ -153,9 +157,9 @@ class ThreadsTest < ApplicationSystemTestCase
   end
 
   test "a verse in another closed thread, with one open, offers Reopen by the reference" do
-    closed = thread_on 10, 11
+    closed = thread_on 10, 11, note: "Twice."
     closed.close!
-    open = thread_on 13
+    open = thread_on 13, note: "Once."
     visit reading_path("isaiah-kjv", 40, 10)
 
     assert_selector ".now-head .in-thread.was", text: "a thread · 10–11"
@@ -166,15 +170,184 @@ class ThreadsTest < ApplicationSystemTestCase
     assert_predicate open.reload, :closed?
   end
 
-  test "an open thread from another chapter shows on the pill and can be closed, but offers no add" do
+  test "reopening another discards the open thread with no note, and says it will" do
+    closed = thread_on 10, 11, note: "Twice."
+    closed.close!
+    bare = thread_on 13
+    visit reading_path("isaiah-kjv", 40, 10)
+    assert_selector ".now-head button[title='Reopening it discards 13, which has no note']"
+    within(".now-head") { click_on "Reopen" }
+    assert_selector ".thread-pill .thread-label", text: "10–11"
+    assert_not PassageThread.exists?(bare.id)
+
+    visit reading_path("isaiah-kjv", 40, 13)
+    assert_selector ".thread-tog", text: "+ 13"
+    assert_no_selector ".now-head .in-thread"
+  end
+
+  test "an open thread from another chapter shows on the pill and can be discarded, but offers no add" do
     thread_on 10
     visit reading_path("isaiah-kjv", 41, 1)
     assert_selector ".thread-pill .thread-label", text: "10"
     assert_no_selector ".thread-tog"
     assert_selector ".tpreview", text: /thread · isaiah 40:10\s+· in another chapter/i
+    click_on "Discard"
+    assert_selector ".thread-start"
+    assert_equal 0, PassageThread.count
+  end
+
+  # --- a thread lasts only with a note
+
+  test "the pill and the tab say Discard until there's a note, and again once it's cleared" do
+    thread = thread_on 10, 11
+    visit reading_path("isaiah-kjv", 40, 10)
+    assert_selector ".thread-shut[title^='Discard']", text: "Discard"
+    click_on "sheet_tab_thread"
+    assert_selector "#sheet_pane_thread button", text: "Discard the thread"
+    assert_selector "#sheet_pane_thread", text: "A thread is kept only with a note."
+
+    editor.send_keys "Kept now."
+    assert_selector ".thread-shut[title^='Close']", text: "Close"
+    assert_selector "#sheet_pane_thread button", text: "Close the thread"
+    assert_selector "#sheet_pane_thread", text: "Saved"
+
+    editor.send_keys [ :control, "a" ], :backspace
+    assert_selector ".thread-shut", text: "Discard"
+    assert_selector "#sheet_pane_thread", text: "Saved"
+    within("#sheet_pane_thread") { click_on "Discard the thread" }
+    assert_selector ".thread-start"
+    assert_no_selector "#sheet_tab_thread"
+    assert_not PassageThread.exists?(thread.id)
+  end
+
+  test "a closed thread whose note is cleared can be discarded from its tab" do
+    thread = thread_on 10, 11, note: "Soon gone."
+    thread.close!
+    visit reading_path("isaiah-kjv", 40, 10)
+    click_on "sheet_tab_thread"
+    assert_selector "#sheet_pane_thread lexxy-editor", text: "Soon gone."
+    editor.click
+    editor.send_keys [ :control, "a" ], :backspace
+    assert_selector "#sheet_pane_thread", text: "With no note, it will be dropped. Write one to keep it."
+    assert_selector "#sheet_pane_thread", text: "Saved"
+    within("#sheet_pane_thread") { click_on "Discard the thread" }
+    assert_selector ".thread-start"
+    assert_no_selector ".agg .tv2"
+    assert_not PassageThread.exists?(thread.id)
+  end
+
+  test "a page left open lets go of a thread with no note once it's gone stale" do
+    thread_on 10, 11
+    visit reading_path("isaiah-kjv", 40, 10)
+    assert_selector ".agg .tv2", count: 2
+    later 11
+    assert_selector ".thread-pill"
+    later 13
+    assert_selector ".thread-start"
+    assert_no_selector ".agg .tv2"
+    assert_no_selector "#sheet_tab_thread"
+  end
+
+  test "a page left open keeps a thread with a note" do
+    thread_on 10, 11, note: "Twice."
+    visit reading_path("isaiah-kjv", 40, 10)
+    later 48
+    assert_selector ".thread-pill .thread-label", text: "10–11"
+  end
+
+  test "a change to a thread that has been swept lets go of it" do
+    thread = thread_on 10
+    visit reading_path("isaiah-kjv", 40, 11)
+    thread.destroy!
+    find(".thread-tog").click
+    assert_selector ".thread-start"
+    assert_no_selector ".tpreview .tp-line"
+  end
+
+  test "on phones a thread with no note is discarded with a ✕" do
+    thread_on 10
+    page.driver.browser.manage.window.resize_to(390, 800)
+    visit reading_path("isaiah-kjv", 40, 10)
+    assert_selector ".thread-shut[aria-label='Discard the thread']", text: "✕"
+    assert_no_selector ".thread-shut", text: "Discard"
     find(".thread-shut").click
     assert_selector ".thread-start"
-    assert_predicate PassageThread.last, :closed?
+    assert_equal 0, PassageThread.count
+  ensure
+    page.driver.browser.manage.window.resize_to(1400, 1000)
+  end
+
+  test "a first note still saving from the last page isn't discarded from the next" do
+    thread = thread_on 10
+    visit reading_path("isaiah-kjv", 40, 10)
+    click_on "sheet_tab_thread"
+    tamper "PUT", "/note", delayed(2000)
+    editor.send_keys "On its way."
+    next_chapter
+    find(".thread-shut").click
+    assert_selector ".thread-pill.closed, .thread-start", wait: 6
+    assert_eventually { thread_kept?(thread) && thread.reload.closed? }
+    assert_equal "On its way.", thread.note.content.to_plain_text.strip
+  end
+
+  test "a note that failed to save isn't discarded with its thread; its tab brings it back" do
+    thread = thread_on 10
+    visit reading_path("isaiah-kjv", 40, 10)
+    click_on "sheet_tab_thread"
+    tamper "PUT", "/note", "Promise.resolve(new Response('', { status: 500 }))"
+    editor.send_keys "Not lost."
+    assert_selector "#sheet_pane_thread", text: "Couldn't save"
+    click_on "sheet_tab_unit"
+    execute_script "window.fetch = window.realFetch"
+    next_chapter
+    assert_selector "#sheet_tab_unit[aria-selected=true]"
+    find(".thread-shut").click
+    assert_eventually { thread_kept?(thread) }
+    assert_equal "Not lost.", thread.reload.note.content.to_plain_text.strip
+  end
+
+  test "typing into a thread that has gone says so, and the next press lets go of it" do
+    thread = thread_on 10
+    visit reading_path("isaiah-kjv", 40, 10)
+    click_on "sheet_tab_thread"
+    assert_selector "#sheet_pane_thread lexxy-editor"
+    thread.destroy!
+    editor.send_keys "Too late."
+    assert_selector "#sheet_pane_thread", text: "Not saved: this thread has gone. Copy your words to keep them."
+    assert_selector "#sheet_pane_thread lexxy-editor", text: "Too late."
+    find(".thread-shut").click
+    assert_selector ".thread-start"
+    assert_no_selector "#sheet_tab_thread"
+  end
+
+  test "another chapter shows its threads as the server has them, not as the last page did" do
+    open = thread_on 10
+    visit reading_path("isaiah-kjv", 40, 10)
+    assert_selector ".thread-pill"
+    open.destroy!
+    there = PassageThread.start!(@focus, Unit.joins(section: :work).find_by!(works: { slug: "isaiah-kjv" }, sections: { number: 41 }, number: 1))
+    note_on there, "Over here."
+    there.close!
+    next_chapter
+    assert_selector ".thread-pill.closed .thread-reopen"
+    assert_no_selector ".thread-tog"
+  end
+
+  # By Turbo, as the reader's own links go, so the page's script carries on.
+  def next_chapter
+    execute_script "Turbo.visit(arguments[0])", reading_path("isaiah-kjv", 41, 1)
+    assert_selector ".panel-handle .handle-unit, #sheet_tab_unit", text: /41\s*:1/, visible: :all
+  end
+
+  def thread_kept?(thread) = PassageThread.exists?(thread.id) && thread.reload.note.present?
+
+  # As if the page had sat for this many hours and been come back to.
+  def later(hours)
+    execute_script <<~JS
+      window.realNow ||= Date.now.bind(Date)
+      Date.now = () => window.realNow() + #{hours} * 3600 * 1000
+      document.dispatchEvent(new Event("visibilitychange"))
+    JS
   end
 
   test "the pill is in view at phone width" do
@@ -224,6 +397,7 @@ class ThreadsTest < ApplicationSystemTestCase
 
     click_on "sheet_tab_thread"
     assert_selector "#sheet_tab_thread[aria-selected=true]"
+    editor.send_keys "Worth keeping."
     click_on "Close the thread"
     assert_selector "#sheet_tab_thread", text: /\(closed\)/i
     assert_selector "#sheet_pane_thread", text: "Closed. Its note can still be written"
@@ -241,7 +415,7 @@ class ThreadsTest < ApplicationSystemTestCase
   end
 
   test "⇧T and the pill's label open the Thread tab" do
-    thread = thread_on 10
+    thread = thread_on 10, note: "Ten."
     visit reading_path("isaiah-kjv", 40, 10)
     assert_selector "#sheet_tab_unit[aria-selected=true]"
     keys "T"
@@ -313,9 +487,9 @@ class ThreadsTest < ApplicationSystemTestCase
   end
 
   test "a verse in several closed threads switches between them" do
-    older = thread_on 10, 11
+    older = thread_on 10, 11, note: "Older."
     older.update!(closed_at: 2.days.ago)
-    newer = thread_on 10, 13
+    newer = thread_on 10, 13, note: "Newer."
     newer.close!
     visit reading_path("isaiah-kjv", 40, 10)
     assert_selector ".now-head .in-thread", text: "a thread · 10, 13"
@@ -384,7 +558,7 @@ class ThreadsTest < ApplicationSystemTestCase
   # Holds back (or fails) the page's requests of one kind, as a slow or broken connection would.
   def tamper(method, path_end, answer)
     execute_script <<~JS
-      const real = window.fetch
+      const real = window.realFetch = window.fetch
       window.fetch = (url, options = {}) => String(url).includes("#{path_end}") && options.method === "#{method}"
         ? #{answer} : real(url, options)
     JS
@@ -447,9 +621,9 @@ class ThreadsTest < ApplicationSystemTestCase
   end
 
   test "the keyboard keeps its place on Close, Reopen and the switch between threads" do
-    older = thread_on 10, 11
+    older = thread_on 10, 11, note: "Older."
     older.update!(closed_at: 2.days.ago)
-    thread_on(10, 13).close!
+    thread_on(10, 13, note: "Newer.").close!
     visit reading_path("isaiah-kjv", 40, 10)
     find(".head-btn", text: "1 of 2").send_keys :enter
     assert_selector ".head-btn:focus", text: "2 of 2"

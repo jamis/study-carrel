@@ -1,6 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 import { Turbo } from "@hotwired/turbo-rails"
 import { csrfToken } from "lib/request"
+import { hasUnsaved, settled } from "lib/saves"
 
 // A thread gathers verses that make one point, with a note on them together (see docs/plans/threads.md). This puts it
 // in the reader, beside lectio: the pill in the steps row (start one, add or take out the verse you're on, close,
@@ -9,6 +10,9 @@ import { csrfToken } from "lib/request"
 // thread its Thread tab is for (focus_sheet_controller draws it). The server's answers are the truth:
 // each change is sent, and the thread it answers with is what's drawn. The page starts from the JSON embedded in it
 // (this chapter's threads, and the open one from wherever it is), which this keeps current as it goes.
+//
+// A thread lasts only with a note: without one, closing it discards it, and a page left open lets go of it once it
+// has gone untouched as long as the server keeps it.
 //
 // Lectio still draws the verse you're on (clauses, search marks and all): its body is moved into that verse's place in
 // the thread and back, so clause mode applies to that verse alone.
@@ -23,13 +27,16 @@ const text = (value) => {
 
 export default class extends Controller {
   static targets = ["preview", "mark", "agg", "slot"]
-  static values = { url: String }
+  static values = { url: String, lasts: Number }
 
   connect() {
-    const data = JSON.parse(document.querySelector("script[data-threads]")?.textContent || "{}")
+    // Held on to: by the time this controller goes, the next page's may be in the document.
+    this.script = document.querySelector("script[data-threads]")
+    const data = JSON.parse(this.script?.textContent || "{}")
     // What the page knows of this focus's threads: this chapter's, and the open one even from another chapter.
     this.threads = [...(data.threads || [])]
     if (data.open && !this.threads.some(t => t.id === data.open.id)) this.threads.push(data.open)
+    this.threads.forEach(t => this.timed(t))
 
     this.verses = new Map()
     this.unitIds = new Map()
@@ -48,6 +55,7 @@ export default class extends Controller {
     // The verses above the one you're on change height with the window; the focus follows.
     this.observer = new ResizeObserver(() => this.place())
     this.observer.observe(this.aggTarget)
+    this.dropStale() // a page back from Turbo's cache may be an old one
     this.render()
   }
 
@@ -80,6 +88,30 @@ export default class extends Controller {
   // The sheet's Thread tab is for the open thread, wherever you are; with none open, for the closed one read here.
   get tabbed() { return this.open || this.shown }
 
+  // ---------- going stale ----------
+
+  // When it would go without a note, by this device's clock: the server says how long it has left, not when.
+  timed(thread) {
+    thread.expires ??= Date.now() + thread.lasts_ms
+    return thread
+  }
+
+  stale(thread) { return !thread.note && Date.now() > thread.expires }
+
+  dropStale() {
+    const before = this.threads.length
+    this.threads = this.threads.filter(t => !this.stale(t))
+    return this.threads.length < before
+  }
+
+  // Coming back to the page.
+  expire() {
+    if (!this.busy && this.dropStale()) this.render()
+  }
+
+  // What the open thread's closing, as another is opened, comes to.
+  fate(thread) { return thread.note ? `closes ${thread.verses_label}` : `discards ${thread.verses_label}, which has no note` }
+
   // ---------- drawing ----------
 
   render() {
@@ -108,7 +140,7 @@ export default class extends Controller {
       ? `<button type="button" class="head-btn" data-action="thread#another" title="This verse is in ${holding.length} threads">${holding.indexOf(shown) + 1} of ${holding.length} ›</button>` : ""
     const switching = this.markTarget.querySelector("[data-action='thread#another']") === document.activeElement
     this.markTarget.innerHTML = `<span class="in-thread${here ? "" : " was"}">${TW} ${text(words)}</span>` + many +
-      (!here && open ? `<button type="button" class="head-btn" data-action="thread#reopen" data-id="${shown.id}" title="Reopening it closes ${text(open.verses_label)}">Reopen</button>` : "")
+      (!here && open ? `<button type="button" class="head-btn" data-action="thread#reopen" data-id="${shown.id}" title="Reopening it ${text(this.fate(open))}">Reopen</button>` : "")
     if (switching) this.markTarget.querySelector("[data-action='thread#another']")?.focus()
   }
 
@@ -198,7 +230,7 @@ export default class extends Controller {
       const here = this.holds(open, this.uid)
       html = `<span class="thread-pill">${name(open)}` +
         (this.local(open) ? `<button type="button" class="thread-tog${here ? " in" : ""}" data-action="thread#toggle" title="${here ? `Take ${text(label)} out of the thread` : `Add ${text(label)} to the thread`} (t)">${here ? "✓" : "+"} ${text(label)}</button>` : "") +
-        `<button type="button" class="thread-shut" data-action="thread#close" title="Close the thread: it's all there (c)">Close</button></span>`
+        `${this.shut(open)}</span>`
     } else if (shown) {
       html = `<span class="thread-pill closed">${name(shown)}` +
         `<button type="button" class="thread-reopen" data-action="thread#reopen" data-id="${shown.id}" title="Reopen it to add or take out verses (t)">Reopen</button></span>`
@@ -207,6 +239,13 @@ export default class extends Controller {
     }
     if (this.choosing && !open && !shown) html += this.offer(label)
     this.slotTarget.innerHTML = html
+  }
+
+  // The open pill's last button. With no note it says (on phones, shows) that the thread goes.
+  shut(thread) {
+    return thread.note
+      ? `<button type="button" class="thread-shut" data-action="thread#close" title="Close the thread: it's all there (c)">Close</button>`
+      : `<button type="button" class="thread-shut discard" data-action="thread#close" title="Discard the thread: it has no note (c)" aria-label="Discard the thread"><span class="wide">Discard</span><span class="narrow" aria-hidden="true">✕</span></button>`
   }
 
   // A verse no thread holds, with threads closed in this chapter: add it to one of them (it reopens) or start a new one.
@@ -237,8 +276,7 @@ export default class extends Controller {
 
   // The page's copy of the threads follows the changes, so Turbo's cached snapshot (the way back) isn't stale.
   persist() {
-    const script = document.querySelector("script[data-threads]")
-    if (script) script.textContent = JSON.stringify({ threads: this.threads.filter(t => this.local(t)), open: this.open ?? null })
+    if (this.script) this.script.textContent = JSON.stringify({ threads: this.threads.filter(t => this.local(t)), open: this.open ?? null })
   }
 
   // ---------- going to a verse ----------
@@ -271,13 +309,25 @@ export default class extends Controller {
   // The thread's note as it reads now, for the handle and the offer of threads to reopen.
   noteText({ detail: { text, element } }) {
     const thread = this.threads.find(t => element.dataset.autosaveKeyValue === `thread-${t.id}`)
-    if (!thread) return
-    thread.note = text || null
-    this.renderTab()
+    const note = text || null
+    if (!thread || note === thread.note) return // an editor loading says what's there already: no change
+    const had = Boolean(thread.note)
+    thread.note = note
+    thread.expires = Date.now() + this.lastsValue
+    if (had === Boolean(thread.note)) this.renderTab()
+    else this.render() // Close or Discard
   }
 
   // A verse's own note saved or cleared under this focus.
-  noteSaved({ detail: { unitId, focusId, noted } }) {
+  noteSaved({ detail: { unitId, focusId, noted, element } }) {
+    // A thread's own, perhaps landing from the last page, after this one's threads were read.
+    const thread = this.threads.find(t => element.dataset.autosaveKeyValue === `thread-${t.id}`)
+    if (thread) {
+      if (noted === Boolean(thread.note)) return
+      thread.note = noted ? "…" : null
+      thread.expires = Date.now() + this.lastsValue
+      return this.render()
+    }
     if (focusId !== Number(this.element.dataset.lectioFocusIdValue)) return
     const verses = this.threads.flatMap(t => t.verses).filter(v => v.id === unitId)
     if (!verses.length) return
@@ -321,10 +371,16 @@ export default class extends Controller {
     return this.send("POST", "", { unit_id: this.uid })
   }
 
-  // c, or Close on the pill: it keeps its verses and its note.
+  // c, or the pill's last button: with a note, it keeps its verses and its note; without one, it's discarded.
   close() {
     const open = this.open
-    if (open) return this.send("PATCH", `${open.id}/close`)
+    if (open) return this.send("PATCH", `${open.id}/close`, { removed: open })
+  }
+
+  // The tab's Discard, for a closed thread whose note has been cleared.
+  discard(event) {
+    const thread = this.threads.find(t => t.id === Number(event.currentTarget.dataset.id))
+    if (thread) return this.send("PATCH", `${thread.id}/close`, { removed: thread })
   }
 
   // Reopening closes the open thread; from the offer it takes the verse you're on in with it.
@@ -363,7 +419,8 @@ export default class extends Controller {
     const composer = this.panel.querySelector("#sheet_pane_thread .composer")
     composer.inert = true
     try {
-      if (await this.saveNote()) await this.sendNow(method, path, body)
+      // The open thread may be closed or discarded by this change, as may the one it names.
+      if (await this.notesSaved([this.open, body?.removed]) && await this.saveNote()) await this.sendNow(method, path, body)
       else this.openTab()
     } finally {
       composer.inert = false
@@ -371,30 +428,59 @@ export default class extends Controller {
     }
   }
 
-  async saveNote() {
+  // A note may be on its way from an editor already gone (the last page's), or waiting, unsaved, for an editor that
+  // hasn't loaded yet. Neither thread may be discarded for want of it: the first is waited for, the second holds the
+  // change up until its editor has it.
+  async notesSaved(threads) {
+    for (const thread of threads.filter(Boolean)) {
+      const key = `thread-${thread.id}`
+      await settled(key)
+      if (hasUnsaved("note", key) && this.editor?.element.dataset.autosaveKeyValue !== key) return false
+    }
+    return true
+  }
+
+  // The Thread tab's editor, once it has loaded.
+  get editor() {
     const form = this.panel.querySelector("#sheet_pane_thread form")
     const autosave = form && this.application.getControllerForElementAndIdentifier(form, "autosave")
-    return autosave ? autosave.flush() : true
+    return autosave?.saved === undefined ? null : autosave
+  }
+
+  // One whose thread has gone has nowhere to save: having said so, it doesn't hold up letting go of it.
+  async saveNote() {
+    const editor = this.editor
+    return !editor || editor.gone || editor.flush()
   }
 
   async sendNow(method, path, body) {
     const { removed, ...payload } = body ?? {}
     const headers = { "X-CSRF-Token": csrfToken(), Accept: "application/json" }
     if (body) headers["Content-Type"] = "application/json"
+    const id = Number.parseInt(path) // none when starting one
     let response
     try {
       response = await fetch(path ? `${this.urlValue}/${path}` : this.urlValue, { method, headers, body: body ? JSON.stringify(payload) : undefined })
     } catch { return }
+    // Gone (swept, or discarded from another page): let go of it.
+    if (response.status === 404 && id) this.threads = this.threads.filter(t => t.id !== id)
     if (!response.ok) return this.render() // refused: what's drawn is as the server last said
     const { thread } = await response.json()
+    if (thread) this.timed(thread)
     this.moving(() => {
-      if (thread?.open) this.threads.forEach(t => { if (t.open && t.id !== thread.id) { t.open = false; t.closed_at = new Date().toISOString() } })
+      if (thread?.open) this.closeOthers(thread)
       if (thread) this.threads = this.threads.some(t => t.id === thread.id) ? this.threads.map(t => t.id === thread.id ? thread : t) : [...this.threads, thread]
       else if (removed) this.threads = this.threads.filter(t => t.id !== removed.id)
       this.choosing = false
       this.which = 0
       this.render()
     })
+  }
+
+  // Another thread is open now: the one that was is closed, or, with no note, gone.
+  closeOthers({ id }) {
+    this.threads = this.threads.filter(t => !t.open || t.id === id || t.note)
+    this.threads.forEach(t => { if (t.open && t.id !== id) { t.open = false; t.closed_at = new Date().toISOString() } })
   }
 
   // Adding or taking out the verse you're on moves the thread between the top and the passage: animated where the

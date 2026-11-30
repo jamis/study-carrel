@@ -144,8 +144,9 @@ class ReadingsControllerTest < ActionDispatch::IntegrationTest
     open.add!(verse(8))
     @focus.notes.create!(passage_thread: open, content: "These make one point about comfort.")
     closed = PassageThread.start!(@focus, verse(20))
-    closed.close!
-    PassageThread.start!(@focus, chapter41(1)).close!
+    @focus.notes.create!(passage_thread: closed, content: "Twenty.")
+    elsewhere = PassageThread.start!(@focus, chapter41(1))
+    @focus.notes.create!(passage_thread: elsewhere, content: "Elsewhere.")
     open.reload.reopen!
 
     get reading_path("isaiah-kjv", 40, 3)
@@ -172,6 +173,14 @@ class ReadingsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "no threads, no open thread" do
+    get reading_path("isaiah-kjv", 40, 3)
+    assert_equal({ "threads" => [], "open" => nil }, threads_data)
+  end
+
+  test "a thread with no note left untouched too long isn't carried, swept or not" do
+    PassageThread.start!(@focus, verse(3))
+    travel 13.hours
+    sign_in_as users(:one)
     get reading_path("isaiah-kjv", 40, 3)
     assert_equal({ "threads" => [], "open" => nil }, threads_data)
   end

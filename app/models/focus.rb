@@ -15,6 +15,8 @@ class Focus < ApplicationRecord
   # The latest of a user's is the current focus (user.foci.current_one, with start! and the others, is defined on the
   # association in User). Making one current stamps it; nothing else changes.
   attribute :made_current_at, default: -> { Time.current }
+  # Switching to a focus discards the threads left open without a note under the others.
+  after_save :discard_threads_left_behind, if: :saved_change_to_made_current_at?
 
   # Archived foci are put away: off the focuses page, their notes read-only.
   scope :active, -> { where(archived_at: nil) }
@@ -45,12 +47,6 @@ class Focus < ApplicationRecord
          .order("works.position", "works.id", "sections.number", "units.number", Arel.sql("notes.unit_id IS NOT NULL"), :created_at, :id)
   end
 
-  # Threads with no note (yet): on the notes page only to read or reopen, and no part of the run of notes. Placed by the
-  # thread's first verse, as notes are, to be set among them.
-  def bare_threads
-    passage_threads.where.missing(:note).includes(units: { section: :work }).to_a.select(&:first_unit)
-  end
-
   # How many of this focus's notes carry each label, keyed by label id.
   def label_counts = NoteLabel.joins(:note).where(notes: { focus_id: id }).group(:label_id).count
 
@@ -68,4 +64,10 @@ class Focus < ApplicationRecord
   def archived? = archived_at.present?
   def archive! = update!(archived_at: Time.current)
   def unarchive! = update!(archived_at: nil)
+
+  private
+
+  def discard_threads_left_behind
+    PassageThread.open.noteless.where(focus_id: user.foci.where.not(id:)).destroy_all
+  end
 end

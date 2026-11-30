@@ -1,8 +1,0 @@
-<%# A thread with no note yet, among the notes: only to read or reopen. Not a row of the run: no note to label,
-    compare or number (there is no data-note-id, and the reread controller's rows are the notes). thread, focus %>
-<article class="rr-bare" id="<%= "thread_#{thread.id}" %>">
-  <div class="rr-head"><%= render "rereads/thread_head", thread: %></div>
-  <%= render "rereads/thread_passage", thread: %>
-  <div class="rr-text"><div class="rr-note rr-none">No note yet.</div></div>
-  <div class="rr-labels"><span class="rr-bare-acts"><%= render "rereads/thread_verbs", thread:, focus: %></span></div>
-</article>

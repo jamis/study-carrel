@@ -2,7 +2,8 @@ class Note < ApplicationRecord
   # A free note has no unit and no thread: it's on the focus as a whole, not on a passage. A thread's note has no unit
   # of its own either, but it is on its thread's verses.
   belongs_to :unit, optional: true
-  belongs_to :passage_thread, optional: true
+  # Writing or clearing a thread's note counts as a change to the thread (see PassageThread::STALE_AFTER).
+  belongs_to :passage_thread, optional: true, touch: true
   belongs_to :focus
 
   has_many :note_labels, dependent: :destroy
