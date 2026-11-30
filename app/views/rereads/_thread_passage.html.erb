@@ -1,6 +1,6 @@
-<%# A thread's verses in full, their numbers in the margin (CSS, so the text stays plain), a line where verses are left
-    out. data-band is what Compare's band shows (the first verse), data-whole the text the scripts quote. No white space
-    between the spans: the passage is pre-line. thread %>
+<%# A thread's verses in full, run together with their numbers in the text (drawn by CSS from data-n), a line where
+    verses are left out. The passage is pre-line, so the only white space between the spans is the space between two
+    verses of a flow. thread %>
 <% gaps = thread.gap_labels %>
-<% first = thread.first_unit %>
-<p class="rr-passage rr-thread-passage<%= " rr-long" if thread.units.sum { it.body.length } > 200 %>" data-band="<%= first.body %>" data-whole="<%= thread.units.map(&:body).join("\n") %>"><% thread.runs.each_with_index do |run, i| %><% run.each do |unit| %><span class="rr-verse" data-n="<%= unit.label %>"><%= unit.body %></span><% end %><% if gaps[i] %><span class="rr-gap" data-gap="⋯ <%= gaps[i] %> left out"></span><% end %><% end %></p>
+<% last_of_runs = thread.runs.map(&:last) %>
+<p class="rr-passage rr-thread-passage<%= " rr-long" if thread.units.sum { it.body.length } > 200 %>"><% thread.flows.each do |flow| %><span class="rr-flow"><% flow.each_with_index do |unit, i| %><%= " " if i > 0 %><span class="rr-verse" data-n="<%= unit.label %>"><%= unit.body %></span><% end %></span><% if (run = last_of_runs.index(flow.last)) && gaps[run] %><span class="rr-gap" data-gap="⋯ <%= gaps[run] %> left out"></span><% end %><% end %></p>

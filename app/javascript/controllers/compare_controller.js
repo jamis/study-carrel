@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 import { Turbo } from "@hotwired/turbo-rails"
 import { csrfToken, fillId } from "lib/request"
-import { passageText, citeOf, shortCite, condensedCite, labelIdsOf, escapeHtml } from "lib/notes"
+import { passageMarkup, citeOf, shortCite, condensedCite, labelIdsOf, escapeHtml } from "lib/notes"
 
 const MAX_TABS = 3
 
@@ -240,10 +240,10 @@ export default class extends Controller {
     const here = this.#here, rows = this.#rows, mine = this.#mine
     if (!here) return this.leave()
     const cite = citeOf(here)
-    const whole = passageText(here.querySelector(".rr-passage"))
-    // A thread's band shows its first verse (data-band), not all of them.
-    const passage = here.querySelector(".rr-passage")?.dataset.band?.trim() || whole
-    const long = here.querySelector(".rr-passage")?.classList.contains("rr-long")
+    const held = here.querySelector(".rr-passage")
+    // A thread's band shows its first verse, not all of them.
+    const passage = passageMarkup(held, { first: true, classes: "cmp-line" }).replace("<p ", "<p data-entry ")
+    const whole = passageMarkup(held, { classes: held?.classList.contains("rr-long") ? "rr-long" : "" })
     const note = here.querySelector(".rr-note")?.innerHTML || ""
     const ref = `<div class="rr-ref${here.classList.contains("rr-free") ? " rr-whole" : ""}">${escapeHtml(here.querySelector(".rr-cite")?.textContent || cite)}</div>`
     const at = rows.indexOf(here) + 1
@@ -279,7 +279,7 @@ export default class extends Controller {
         <button type="button" class="cmp-close" aria-label="Back to the reread" title="Back to the reread (g)">Done<span class="wide-only"> comparing</span> ×</button>
       </div>
       <div class="cmp-band">
-        ${passage ? `<p class="rr-passage cmp-line" data-entry>${escapeHtml(passage)}</p>` : ""}
+        ${passage}
         <div class="cmp-head">
           ${ref}
           <span class="cmp-steps"><button type="button" data-step="-1" aria-label="The note before" title="The note before (K)">‹</button><span class="cmp-at">${at} of ${rows.length}</span><button type="button" data-step="1" aria-label="The note after" title="The note after (J)">›</button></span>
@@ -287,7 +287,7 @@ export default class extends Controller {
         ${passage ? `<hr class="cmp-divide">` : ""}
         <div class="rr-note cmp-line" data-entry>${note}</div>
         <div class="cmp-entry" role="dialog" aria-label="The note you're comparing with" title="Put it away (Esc)">
-          ${passage ? `<p class="rr-passage${long ? " rr-long" : ""}">${escapeHtml(whole)}</p>${ref}<hr>` : ref}
+          ${whole ? `${whole}${ref}<hr>` : ref}
           <div class="rr-note">${note}</div>
         </div>
         ${mine.length ? `<div class="cmp-groups-head">In ${mine.length} group${mine.length > 1 ? "s" : ""}</div>` : ""}
@@ -304,7 +304,9 @@ export default class extends Controller {
       peek.classList.toggle("fits", cut.scrollHeight <= cut.clientHeight + 1)
     })
     const band = this.cardTarget.querySelector(".cmp-band")
-    const cutOff = [ ...band.querySelectorAll(".cmp-line") ].some(line => line.scrollHeight > line.clientHeight + 1)
+    // A thread's other verses aren't on its line at all, however short it is.
+    const cutOff = held?.querySelectorAll(".rr-verse").length > 1 ||
+      [ ...band.querySelectorAll(".cmp-line") ].some(line => line.scrollHeight > line.clientHeight + 1)
     band.classList.toggle("cut", cutOff)
     band.querySelectorAll(".cmp-line").forEach(line => { line.title = cutOff ? "Show the whole note (o)" : "" })
     if (this.opened && !this.opened.isConnected) this.opened = null
@@ -434,7 +436,7 @@ export default class extends Controller {
   #lay(passage) {
     const full = document.createElement("div")
     full.className = "rr-peek"
-    full.innerHTML = `<p class="rr-passage">${escapeHtml(passageText(passage))}</p>`
+    full.innerHTML = passageMarkup(passage)
     full.style.top = `${passage.offsetTop - 9}px`
     full.style.left = `${passage.offsetLeft - 15}px`
     full.style.right = `${passage.offsetParent.clientWidth - passage.offsetLeft - passage.offsetWidth - 13}px`

@@ -411,4 +411,73 @@ class CompareTest < ApplicationSystemTestCase
     group = (thread_note.labels.reload & @stands.labels.reload).sole
     assert_nil group.name
   end
+
+  test "a thread's verses are numbered wherever Compare shows them, with what's left out; a single verse's aren't" do
+    thread = PassageThread.start!(@focus, verse(10)).tap { it.add!(verse(11)); it.add!(verse(13)) }
+    thread_note = @focus.notes.create!(passage_thread: thread, content: "Comfort in the middle")
+    thread.close!
+    @stands.group_with!(thread_note)
+    visit focus_notes_path(@focus, at: @stands.id)
+    keys "g"
+
+    # A single verse, held: no numbers.
+    assert_selector ".cmp-band .cmp-line", text: /#{verse(8).body[0, 20]}/
+    assert_no_selector ".rr-cmp-card .rr-verse", visible: :all
+
+    # Pointed at on the card.
+    find(".rr-cmp-card .cmp-jump", text: "40:10").hover
+    within(".fn-pop") { assert_numbered 10, 11, 13 }
+    keys :escape
+
+    # Its passage, cut off in the list, opened.
+    keys "j", "j", "j" # past 40:6 and 40:7, over the held note
+    assert_selector ".rr-row.cursor", text: "Comfort in the middle"
+    keys "P"
+    within(".rr-row.cursor .rr-peek") { assert_numbered 10, 11, 13 }
+    keys :escape
+
+    # Held: the first verse's number on the band's line, all of them in the whole entry.
+    keys :enter
+    assert_selector ".cmp-band .cmp-line.rr-thread-passage .rr-verse", count: 1
+    assert_selector ".cmp-band .cmp-line .rr-verse[data-n='10']"
+    keys "p"
+    within(".cmp-entry.open") { assert_numbered 10, 11, 13 }
+  end
+
+  test "a thread of two or more verses opens whole from the card, even when its line and note fit; one verse that fits doesn't" do
+    [ 10, 11 ].each { verse(it).update!(body: "Verse #{it}, short.") }
+    thread = PassageThread.start!(@focus, verse(10)).tap { it.add!(verse(11)) }
+    note = @focus.notes.create!(passage_thread: thread, content: "Brief")
+    visit focus_notes_path(@focus, at: note.id)
+    keys "g"
+    assert_selector ".rr-cmp-card .cmp-band.cut"
+    keys "p"
+    assert_selector ".cmp-entry.open .rr-verse[data-n='11']"
+    keys :escape
+
+    thread.remove!(verse(11))
+    visit focus_notes_path(@focus, at: note.id)
+    keys "g"
+    assert_selector ".rr-cmp-card .cmp-line", text: "Verse 10, short."
+    assert_no_selector ".cmp-band.cut"
+  end
+
+  test "a thread's paragraphs stand a little apart in its entry" do
+    verse(10).update!(body: "Roses are red,\nviolets are blue.")
+    thread = PassageThread.start!(@focus, verse(10)).tap { it.add!(verse(11)) }
+    note = @focus.notes.create!(passage_thread: thread, content: "Two parts")
+    visit focus_notes_path(@focus, at: note.id)
+    assert_selector ".rr-row.here .rr-flow", count: 2
+    first, second = all(".rr-row.here .rr-flow").map { evaluate_script("arguments[0].getBoundingClientRect().toJSON()", it) }
+    assert_operator second["top"] - first["bottom"], :>=, 5
+  end
+
+  # A thread's passage as shown here: each verse with its number drawn before it, and the line for what's left out.
+  def assert_numbered(*numbers)
+    numbers.each do |number|
+      verse = find(".rr-thread-passage .rr-verse[data-n='#{number}']")
+      assert_not_equal "none", evaluate_script("getComputedStyle(arguments[0], '::before').content", verse)
+    end
+    assert_selector ".rr-thread-passage .rr-gap[data-gap='⋯ 12 left out']"
+  end
 end

@@ -87,11 +87,11 @@
 .rr-run > .rr-free-notes:first-child > .rr-row:first-child::before, .rr-run > .rr-free-notes:first-child > .rr-row:first-child::after { display: none; }
 .rr-cursor-on .rr-row.here::before, .rr-cursor-on .rr-row.here::after,
 .rr-cursor-on .rr-row.here + .rr-row::before, .rr-cursor-on .rr-row.here + .rr-row::after { display: none; }
-/* A thread on the notes page: its verses in full, the numbers in the margin (drawn, so the text stays plain for the
-   scripts that quote it), a quiet line where verses are left out; the 〰 that marks the reference; "still open"; and the
-   verbs of a thread. */
-.rr-thread-passage .rr-verse, .rr-thread-passage .rr-gap { display: block; position: relative; }
-.rr-thread-passage .rr-verse::before { content: attr(data-n); position: absolute; right: 100%; margin-right: 8px; top: .35em; font: 11px var(--sans); color: var(--ink-faint); }
+/* A thread on the notes page: its verses in full, run together, each led by its number (drawn from data-n), a quiet
+   line where verses are left out; the 〰 that marks the reference; "still open"; and the verbs of a thread. */
+.rr-thread-passage .rr-flow, .rr-thread-passage .rr-gap { display: block; }
+.rr-thread-passage .rr-flow + .rr-flow { margin-top: .5em; }
+.rr-thread-passage .rr-verse::before { content: attr(data-n); margin-right: .3em; vertical-align: .55em; font: 11px var(--sans); color: var(--ink-faint); }
 .rr-thread-passage .rr-gap { margin: .2em 0; font: 12px var(--sans); color: var(--ink-faint); }
 .rr-thread-passage .rr-gap::before { content: attr(data-gap); }
 .rr-mark { color: var(--ink-faint); letter-spacing: 0; }
@@ -508,8 +508,8 @@
   background: var(--paper); border-block: 1px solid var(--accent); box-shadow: 0 10px 22px -12px rgba(40, 25, 10, .22);
 }
 .cmp-band > * { max-width: 38rem; }
-/* The held note, a line of passage and a line of note: you know the note you're comparing with. When either is cut off, a
-   click on it (or p, o) lays the whole entry over the card. */
+/* The held note, a line of passage and a line of note: you know the note you're comparing with. When either is cut off, or it
+   is a thread of two or more verses, a click on it (or p, o) lays the whole entry over the card. */
 .cmp-line { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .cmp-band .rr-passage.cmp-line { margin: 0; font-size: 18px; line-height: 1.45; color: var(--ink); white-space: normal; }
 .cmp-band .rr-note.cmp-line { margin: 10px 0 0; font-size: 16.5px; line-height: 1.5; color: var(--ink); }

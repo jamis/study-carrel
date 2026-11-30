@@ -1,5 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
-import { citeOf, escapeHtml, passageText } from "lib/notes"
+import { citeOf, escapeHtml, passageMarkup } from "lib/notes"
 
 // A note shown from its reference, on the reread page while comparing (alongside the reread and compare controllers).
 // Pointing at a reference on the Compare card (data-fn-note) shows that note: its passage and what's written. A tap does
@@ -77,12 +77,12 @@ export default class extends Controller {
   }
 
   #noteHtml(row) {
-    const passage = passageText(row.querySelector(".rr-passage"))
+    const passage = passageMarkup(row.querySelector(".rr-passage"))
     const note = row.querySelector(".rr-note")?.innerHTML || ""
     const go = `<button type="button" class="fn-go" data-fn-go="${row.dataset.noteId}">Compare with this</button>`
     return `<div class="fn-note">
       <div class="fn-ref"><span class="rr-ref${row.classList.contains("rr-free") ? " rr-whole" : ""}">${escapeHtml(citeOf(row))}</span>${go}</div>
-      ${passage ? `<p class="rr-passage">${escapeHtml(passage)}</p>` : ""}
+      ${passage}
       <div class="rr-note">${note}</div>
     </div>`
   }

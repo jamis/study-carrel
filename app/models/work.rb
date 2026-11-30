@@ -52,6 +52,9 @@ class Work < ApplicationRecord
   # Prose is read a sentence at a time; each sentence belongs to a group (a paragraph, a thought) named by group_name.
   def sentences? = unit_name == "sentence"
 
+  # Whether its units are parts of a paragraph, to be run together when several are quoted.
+  def flowing? = sentences? || unit_name == "verse"
+
   def own_text? = user_id.present?
 
   # Deletes a user's own text, once its notes and keeps are set aside (see DetachedNote.set_aside!).

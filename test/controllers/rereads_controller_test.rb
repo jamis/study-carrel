@@ -165,6 +165,16 @@ class RereadsControllerTest < ActionDispatch::IntegrationTest
     assert_select "#reread_free .rr-row", 0
   end
 
+  test "a thread's consecutive verses run together, a space between them" do
+    thread = thread_of(3, 4, 6, note: "One point")
+    get focus_notes_path(@focus)
+    assert_select ".rr-row[data-note-id='#{thread.note.id}'] .rr-passage" do |passage|
+      assert_select ".rr-flow", 2
+      assert_select ".rr-flow:first-of-type .rr-verse", 2
+      assert_equal "#{verse(3).body} #{verse(4).body}", css_select(passage.first, ".rr-flow").first.text
+    end
+  end
+
   test "a thread's note takes its place in the filters like any other" do
     thread = thread_of(3, 4, note: "One point")
     waiting = thread.note.label!("waiting")

@@ -9,6 +9,7 @@ class PassageThreadTest < ActiveSupport::TestCase
 
   def other_chapter(number) = Unit.joins(section: :work).find_by!(works: { slug: "isaiah-kjv" }, sections: { number: 41 }, number:)
   def noted(thread) = thread.tap { it.create_note!(focus: it.focus, content: "One point") }
+  def thread_with(first, *rest) = PassageThread.start!(@focus, verse(first)).tap { |thread| rest.each { thread.add!(verse(it)) } }
 
   test "a thread starts with the verse you're on, open" do
     thread = PassageThread.start!(@focus, verse(3))
@@ -208,6 +209,31 @@ class PassageThreadTest < ActiveSupport::TestCase
     thread = PassageThread.start!(@focus, verse(3))
     @other.update!(title: "Mercies")
     assert PassageThread.exists?(thread.id)
+  end
+
+  test "consecutive verses flow together, a gap starting a new flow" do
+    thread = thread_with(17, 18, 20)
+    assert_equal [ [ 17, 18 ], [ 20 ] ], thread.flows.map { |flow| flow.map(&:number) }
+    assert_equal [ false, true, false ], thread.reader_state[:verses].map { it[:joins] }
+  end
+
+  test "sentences flow together within a paragraph, a new paragraph starting a new flow" do
+    verse(17).section.work.update!(unit_name: "sentence")
+    { 17 => 1, 18 => 1, 19 => 2 }.each { |number, paragraph| verse(number).update!(paragraph:, sentence: number) }
+    assert_equal [ [ 17, 18 ], [ 19 ] ], thread_with(17, 18, 19).flows.map { |flow| flow.map(&:number) }
+  end
+
+  test "a unit with line breaks flows with neither the one before nor the one after" do
+    verse(18).update!(body: "Roses are red,\nviolets are blue.")
+    assert_equal [ [ 17 ], [ 18 ], [ 19, 20 ] ], thread_with(17, 18, 19, 20).flows.map { |flow| flow.map(&:number) }
+  end
+
+  test "stanzas and whole paragraphs never flow together, even without line breaks" do
+    thread = thread_with(17, 18)
+    %w[stanza paragraph].each do |unit_name|
+      verse(17).section.work.update!(unit_name:)
+      assert_equal [ [ 17 ], [ 18 ] ], PassageThread.find(thread.id).flows.map { |flow| flow.map(&:number) }, unit_name
+    end
   end
 
   test "its verses read as runs: 17–18, 20" do

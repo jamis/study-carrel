@@ -60,6 +60,30 @@ class ThreadsTest < ApplicationSystemTestCase
     assert_current_path reading_path("isaiah-kjv", 40, 13)
   end
 
+  test "the verses you're not on run together, their numbers in the text, the one you're on apart" do
+    thread_on 10, 11, 12, 14
+    visit reading_path("isaiah-kjv", 40, 12)
+    assert_flows [ %w[10 11], %w[14] ]
+    assert_selector ".agg > .tv2.cur .vn", text: "12"
+    assert_numbers_in_the_text
+
+    find(".agg .tv2:not(.cur) .vn", text: "10").click
+    assert_selector ".step-of", text: "10 of"
+    assert_flows [ %w[11 12], %w[14] ]
+    assert_selector ".agg > .tv2.cur .vn", text: "10"
+
+    find(".step[title='Verse 11']").click
+    find(".step[title='Verse 12']").click
+    find(".step[title='Verse 13']").click
+    find(".thread-tog", text: "+ 13").click
+    assert_flows [ %w[10 11 12], %w[14] ]
+
+    page.driver.browser.manage.window.resize_to(390, 800)
+    assert_numbers_in_the_text
+  ensure
+    page.driver.browser.manage.window.resize_to(1400, 1000)
+  end
+
   test "taking the verse you're on out puts the thread back over the focus" do
     thread_on 10, 11
     visit reading_path("isaiah-kjv", 40, 11)
@@ -553,6 +577,22 @@ class ThreadsTest < ApplicationSystemTestCase
     assert_selector ".thread-tog.in", text: "✓ 10"
     assert_equal [ 10 ], thread.reload.units.map(&:number)
     assert_equal "Held on to.", thread.note.content.to_plain_text.strip
+  end
+
+  # The verse numbers of each paragraph of verses you're not on, as shown.
+  def assert_flows(expected)
+    assert_eventually { evaluate_script("[...document.querySelectorAll('.agg .tflow')].map(f => [...f.querySelectorAll('.vn')].map(n => n.textContent))") == expected }
+  end
+
+  # Each number sits inside the column, and verses of a flow share its paragraph rather than each taking a block.
+  def assert_numbers_in_the_text
+    assert evaluate_script(<<~JS), "numbers in the column, verses inline"
+      (() => {
+        const left = document.querySelector(".agg").getBoundingClientRect().left
+        return [...document.querySelectorAll(".agg .vn")].every(n => n.getBoundingClientRect().left >= left - 1) &&
+          [...document.querySelectorAll(".agg .tflow .tv2")].every(v => getComputedStyle(v).display === "inline")
+      })()
+    JS
   end
 
   # Holds back (or fails) the page's requests of one kind, as a slow or broken connection would.

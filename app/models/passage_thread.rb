@@ -108,9 +108,12 @@ class PassageThread < ApplicationRecord
   # own) and a preview of its note.
   def reader_state
     noted = focus.notes.where(unit_id: units.map(&:id)).pluck(:unit_id).to_set
+    joined = flows.flat_map { it.drop(1) }.to_set
     {
       id:, open: open?, closed_at: closed_at&.iso8601(3), lasts_ms:, verses_label:, reference:,
-      verses: units.map { { id: it.id, number: it.number, label: it.label, text: it.body.truncate(160), noted: noted.include?(it.id) } },
+      verses: units.map do
+        { id: it.id, number: it.number, label: it.label, text: it.body.truncate(160), noted: noted.include?(it.id), joins: joined.include?(it) }
+      end,
       note: note&.content&.to_plain_text&.squish&.truncate(200)
     }
   end
@@ -121,6 +124,17 @@ class PassageThread < ApplicationRecord
   # The verses as runs, each an array of consecutive units: where one ends and the next begins is a gap.
   def runs = units.chunk_while { |a, b| b.number == a.number + 1 }.to_a
   def section = first_unit&.section
+
+  # The runs as they're set on the page, each flow a paragraph of verses run together. Only verses and sentences run
+  # together (a stanza or a whole paragraph stands alone); a new paragraph of prose starts a new flow, and a unit with
+  # line breaks of its own is one to itself.
+  def flows
+    return units.map { [ it ] } unless section&.work&.flowing?
+
+    runs.flat_map do |run|
+      run.chunk_while { |a, b| a.paragraph == b.paragraph && [ a, b ].none? { it.body.include?("\n") } }.to_a
+    end
+  end
 
   # What is left out between each run and the next, as verse labels: "39", or "5–9". (A thread's whole section is read
   # for the numbers between.)

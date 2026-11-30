@@ -33,8 +33,14 @@ export function condensedCite(cite = "") {
   return `<span class="ref-name">${escapeHtml(name)}</span> <span class="ref-at">${escapeHtml(at)}</span>`
 }
 
-// A passage's words as the scripts quote them: a thread's verses, one to a line (data-whole), or its plain text.
-export function passageText(passage) { return (passage?.dataset.whole ?? passage?.textContent ?? "").trim() }
+// A row's passage as it's shown again elsewhere (the pop-ups and Compare's card): a thread's as its entry sets it, its
+// verses numbered with what's left out marked, or only the first of them; otherwise its words. The class goes with it.
+export function passageMarkup(passage, { first = false, classes = "" } = {}) {
+  const thread = passage?.classList.contains("rr-thread-passage")
+  const html = !thread ? escapeHtml(passage?.textContent.trim() ?? "")
+    : first ? passage.querySelector(".rr-verse").outerHTML : passage.innerHTML
+  return html && `<p class="${[ "rr-passage", thread && "rr-thread-passage", classes ].filter(Boolean).join(" ")}">${html}</p>`
+}
 
 // The label ids a row's note carries.
 export function labelIdsOf(row) { return (row?.querySelector("[data-label-ids]")?.dataset.labelIds || "").split(" ").filter(Boolean) }

@@ -166,7 +166,8 @@ export default class extends Controller {
   }
 
   // On a verse of a thread of two or more, the thread in the passage's place: the verse you're on is lectio's own body
-  // (set apart), the others plain text, each a way to itself; what's left out between runs is marked.
+  // (set apart), the others plain text run together in flows (see PassageThread#flows), each a way to itself; what's
+  // left out between runs is marked.
   renderTogether(shown) {
     const agg = this.aggTarget
     const together = shown && shown.verses.length > 1 && this.local(shown)
@@ -179,24 +180,35 @@ export default class extends Controller {
     }
 
     const nodes = []
+    let flow = null // the paragraph the verses you're not on are running into
     shown.verses.forEach((v, i) => {
       const before = shown.verses[i - 1]
       if (before && v.number !== before.number + 1) nodes.push(this.gap(before.number + 1, v.number - 1))
-      const row = document.createElement("div")
+      const current = v.id === this.uid
+      const row = document.createElement(current ? "div" : "span")
       row.className = "tv2"
       const number = document.createElement("span")
       number.className = "vn"
       number.textContent = v.label
       row.append(number)
-      if (v.id === this.uid) {
+      if (current) {
         row.classList.add("cur")
         row.append(this.body)
-      } else {
-        row.dataset.number = v.number
-        row.dataset.action = "click->thread#goto"
-        row.append(this.verses.get(v.id)?.body ?? v.text)
+        nodes.push(row)
+        flow = null
+        return
       }
-      nodes.push(row)
+      row.dataset.number = v.number
+      row.dataset.action = "click->thread#goto"
+      row.append(this.verses.get(v.id)?.body ?? v.text)
+      if (flow && v.joins) {
+        flow.append(" ", row)
+      } else {
+        flow = document.createElement("div")
+        flow.className = "tflow"
+        flow.append(row)
+        nodes.push(flow)
+      }
     })
     agg.replaceChildren(...nodes)
     agg.hidden = false
